@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { bendWalk, canvasResolution, createWalk, doorAperture, frameDoor, headRoom, stalk, stopCrop, WALK_LENGTH } from '../src/framing.js';
-import { HUNTERS } from '../src/stops.js';
+import { HUNTERS, LOCATIONS, REVERSED, WALKERS } from '../src/stops.js';
 import { mirrorHeadRows } from '../src/mirror.js';
 import { hideDriverSeat } from '../src/cabin.js';
 
@@ -145,6 +145,16 @@ test('Creatures never skip ground: every frame of the walk is a small step forwa
     }
     assert(Math.abs(last) < 1e-9);
   }
+});
+
+test('Every character and place has all of its drawings', () => {
+  const files = new Set(readdirSync(new URL('../public/art/', import.meta.url)));
+  const needed = [
+    ...WALKERS, ...WALKERS.map(art => 'arka-' + art), ...REVERSED.map(art => 'ters-' + art),
+    ...HUNTERS.flatMap(art => [art, 'cam-' + art, 'yuz-' + art]), 'yuz-yok',
+    ...LOCATIONS.map(kind => 'durak-' + kind), 'kapak', 'el-para', 'el-izi', 'parmak'
+  ];
+  assert.deepEqual(needed.filter(name => !files.has(name + '.webp')), []);
 });
 
 test('Shader sources avoid the words reserved by GLSL ES 3.00', () => {
