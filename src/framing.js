@@ -53,6 +53,11 @@ export function faceRoad(camera, frame, portrait, turn) {
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
+// The nose drops once there is no road left under it.
+export function noseDrop(fork) {
+  return fork?.falling ? MathUtils.smoothstep(fork.after, 0.74, 1) : 0;
+}
+
 export function headRoom(camera, depth, footNdcY, minScreenY) {
   const topNdcY = 1 - minScreenY * 2;
   return Math.max(0, (topNdcY - footNdcY) * depth / camera.projectionMatrix.elements[5]);

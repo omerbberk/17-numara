@@ -4,7 +4,8 @@ import { createMirror, mirrorHeadRows } from './mirror.js';
 import { disposeCabin, hideDriverSeat, inspectCabin, loadCabin, prepareCabin, seatNames, tintCabin, warmDoorway } from './cabin.js';
 import { createLook, createSurfaceMaps } from './look.js';
 import { LOCATIONS, seededRandom } from './stops.js';
-import { canvasResolution, doorAperture, faceRoad, frameDoor, ROAD_DROP } from './framing.js';
+import { canvasResolution, doorAperture, faceRoad, frameDoor, noseDrop, ROAD_DROP } from './framing.js';
+import { createWriting } from './writing.js';
 import { TUNING } from './sim.js';
 
 export function createScene(canvas, mirrorFrame, art) {
@@ -172,6 +173,80 @@ export function createScene(canvas, mirrorFrame, art) {
   fingers.visible = false;
   fingers.renderOrder = 3;
   glassEffects.add(contact, residue, windshield, fingers);
+  const writing = createWriting();
+  const noteMaterial = new THREE.MeshBasicMaterial({ map: writing.texture, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  const note = new THREE.Mesh(glassGeometry, noteMaterial);
+  note.visible = false;
+  note.renderOrder = 2;
+  glassEffects.add(note);
+  let words = { note: () => [], roads: {} };
+
+  // The blank sign gets the names of the two roads painted on when it is needed.
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = signCanvas.height = 640;
+  const signMap = new THREE.CanvasTexture(signCanvas);
+  signMap.colorSpace = THREE.SRGBColorSpace;
+  signMap.generateMipmaps = false;
+  signMap.minFilter = THREE.LinearFilter;
+  const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signMap, transparent: true, depthWrite: false }));
+  sign.center.set(0.5, 0);
+  sign.visible = false;
+  world.add(sign);
+  let signKey = '';
+
+  function paintSign(left) {
+    const key = left + words.roads.bridge;
+    if (signKey === key) return;
+    const entry = art.preload('levha-yol');
+    if (entry && !art.ready('levha-yol')) return;
+    signKey = key;
+    const ctx = signCanvas.getContext('2d');
+    ctx.clearRect(0, 0, 640, 640);
+    if (entry) ctx.drawImage(entry.image, 0, 0, 640, 640);
+    ctx.fillStyle = '#161b13';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 47px "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
+    for (const [road, x, y, tilt] of [[left, 262, 200, 0.02], [left === 'bridge' ? 'long' : 'bridge', 379, 293, -0.03]]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(tilt);
+      ctx.fillText(words.roads[road].toLocaleUpperCase(document.documentElement.lang), 0, 0, 236);
+      ctx.restore();
+    }
+    signMap.needsUpdate = true;
+  }
+
+  function updateSign(view) {
+    const { fork } = view;
+    sign.visible = Boolean(fork && fork.turn > 0.45);
+    if (!sign.visible) return;
+    paintSign(fork.left);
+    // Once the road is chosen it slides out of the lights on the other side.
+    const distance = Math.max(4.6, 21.5 - fork.time * 3.9 - fork.after * 11);
+    const passed = fork.choice ? (fork.choice === fork.left ? 1 : -1) * fork.after ** 1.4 * 16 : 0;
+    sign.position.copy(camera.position).addScaledVector(frame.side, -distance).addScaledVector(frame.out, -1.45 + passed);
+    sign.position.y = frame.threshold.y - ROAD_DROP;
+    sign.scale.set(4.7, 4.7, 1);
+    const light = Math.min(1.25, 2.3 * Math.exp(-distance * 0.085));
+    sign.material.color.setRGB(light * 0.96, light, light * 0.84);
+    sign.material.opacity = THREE.MathUtils.smoothstep(fork.turn, 0.45, 0.85) * (1 - THREE.MathUtils.smoothstep(fork.after, 0.3, 0.6));
+  }
+
+  function updateNote(view, sweep) {
+    note.visible = Boolean(view.note);
+    if (!note.visible) return;
+    const { time, lie, left } = view.note;
+    writing.draw(words.note(view.note), Math.min(1, time / 1.5), motion.matches ? 1 : Math.min(1, Math.max(0, time - 1.5) / 2.2));
+    note.position.copy(frame.threshold).addScaledVector(frame.out, -0.075);
+    note.position.y += model ? 1.13 : 1.40;
+    note.rotation.y = model ? -Math.PI / 2 : 0;
+    // From the inside it reads the right way round; from the outside it does not.
+    note.scale.set((model ? 1.06 : 1.9) * (lie ? -1 : 1), model ? 0.55 : 0.95, 1);
+    noteMaterial.opacity = Math.min(1, time / 0.35) * Math.min(1, left / 0.5);
+    const light = view.dark ? 0.34 : 0.62 + 0.38 * sweep;
+    noteMaterial.color.setRGB(light * 0.95, light, light * 0.88);
+  }
 
   const backdrops = new Map();
   const random = seededRandom(917);
@@ -282,13 +357,14 @@ export function createScene(canvas, mirrorFrame, art) {
     point.y = camera.position.y;
     point.project(camera);
     anchor.set(portrait ? 0.52 : 0.745, THREE.MathUtils.clamp((point.y + 1) / 2, 0.38, 0.78));
-    faceRoad(camera, frame, portrait, view.ahead?.turn ?? 0);
-    if (view.ahead) {
+    faceRoad(camera, frame, portrait, view.front);
+    if (view.front) {
       point.copy(camera.position).addScaledVector(frame.side, -50).project(camera);
       heading.set((point.x + 1) / 2, (point.y + 1) / 2, camera.position.y - frame.threshold.y + ROAD_DROP);
+      heading.y += noseDrop(view.fork) * 0.62;
     }
     // Weather falls in front of whatever the driver is looking at.
-    if ((view.ahead?.turn ?? 0) > 0.5) {
+    if (view.front > 0.5) {
       origin.copy(camera.position).addScaledVector(frame.side, -1.15);
       origin.y = frame.threshold.y;
       across.copy(frame.out);
@@ -334,7 +410,7 @@ export function createScene(canvas, mirrorFrame, art) {
     }
     position.needsUpdate = true;
     rainLines.visible = view.phase !== 'dawn' && !view.snow;
-    rainLines.material.opacity = view.stall ? 0.05 : view.ahead ? 0.16 : driving ? 0.016 + 0.22 * sweep : view.calm ? 0.10 : 0.18;
+    rainLines.material.opacity = view.stall ? 0.05 : view.front ? 0.16 : driving ? 0.016 + 0.22 * sweep : view.calm ? 0.10 : 0.18;
     rainLines.material.color.setHex(driving ? 0x929781 : 0xb4c2a5);
   }
 
@@ -442,15 +518,15 @@ export function createScene(canvas, mirrorFrame, art) {
     if (!backdrops.has(stop)) backdrops.set(stop, art.texture('durak-' + stop));
 
     const driving = view.moving;
-    if (driving) roadOffset = (roadOffset + dt) % 360;
+    if (driving) roadOffset = (roadOffset + dt * (view.fork ? view.fork.choice ? 0.8 : 0.45 : 1)) % 360;
     const lamp = view.stall ? 0 : view.omen === 'figure' ? (view.omenTime / 1.17) % 1 : (roadOffset / 2.24) % 1;
     const sweep = driving ? Math.sin(Math.PI * lamp) ** 6 : view.stall ? 0 : 0.32;
     const dawn = stop === 'son';
     // The garage tube loses intensity with one slow, irregular oscillation.
     const fixture = stop === 'garaj' && !driving ? 0.79 + Math.sin(view.time * 8.1) * 0.13 : 1;
-    const lighting = (view.dark ? 0.17 : view.stall ? 0.15 : view.lampOut ? 0.24 + 0.30 * sweep : view.ahead ? 0.62 : dawn ? 1.44 : 0.49 + 0.55 * sweep) * fixture;
+    const lighting = (view.dark ? 0.17 : view.stall ? 0.15 : view.lampOut ? 0.24 + 0.30 * sweep : view.front ? 0.62 : dawn ? 1.44 : 0.49 + 0.55 * sweep) * fixture;
     tint.setRGB(dawn ? 1.22 : 0.83, 1, dawn ? 0.80 : 0.86);
-    const glassLight = view.ahead ? 0.2 : view.phase === 'road' ? 0.13 + 0.39 * sweep : dawn ? 0.40 : 0.58;
+    const glassLight = view.front ? 0.2 : view.phase === 'road' ? 0.13 + 0.39 * sweep : dawn ? 0.40 : 0.58;
     if (baked) {
       tintCabin(baked, lighting, tint, glassLight);
       dawnSpill.value = dawn ? 0.25 + Math.max(0, view.door) * 0.75 : 0;
@@ -485,6 +561,8 @@ export function createScene(canvas, mirrorFrame, art) {
     updateRain(view, driving, sweep);
     updateSnow(view, dt, driving);
     updateGlass(view, sweep);
+    updateSign(view);
+    updateNote(view, sweep);
     actors.update(view, frame, camera, portrait ? mirrorBottom + 0.016 : 0.025, sweep, motion.matches, stop, aperture);
 
     look.begin(backdrops.get(stop), view, anchor, aperture, roadOffset, lamp, camera, heading);
@@ -500,6 +578,7 @@ export function createScene(canvas, mirrorFrame, art) {
       return mirrorHeadRows(view.board, mirrorFrame.getBoundingClientRect().height);
     },
     render, resize,
+    setWords(next) { words = next; },
     reset() { roadOffset = 0; },
     dispose() {
       disposed = true;
@@ -507,7 +586,8 @@ export function createScene(canvas, mirrorFrame, art) {
       actors.dispose();
       look.dispose();
       for (const map of backdrops.values()) map.dispose();
-      for (const map of [...contactMaps.values(), surfaceMap, residueMap, flakeMap]) map.dispose();
+      for (const map of [...contactMaps.values(), surfaceMap, residueMap, flakeMap, signMap]) map.dispose();
+      writing.dispose();
       wetPrint?.dispose();
       fingerMap?.dispose();
       if (model) {

@@ -501,9 +501,9 @@ export function createActors(scene, art) {
   return {
     update(view, base, camera, minTop, lamp, reduced, stop, aperture) {
       let index = 0;
-      if (view.ahead) {
+      if (view.front) {
         for (const sprite of prints) sprite.visible = false;
-        showAhead(slots[index++], view, base, camera);
+        if (view.ahead) showAhead(slots[index++], view, base, camera);
         for (; index < slots.length; index++) slots[index].person.visible = slots[index].shade.visible = slots[index].reflection.visible = false;
         return;
       }

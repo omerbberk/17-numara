@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171c19">
-  <meta name="description" content="Kasım gecesinde on gecelik son dolmuş seferi.">
+  <meta name="description" content="Kasım gecesinde on dört gecelik son dolmuş seferi.">
   <title>Son Dolmuş</title>
   <link rel="icon" href="data:,">
 </head>
@@ -37,6 +37,12 @@
     <div id="night-card" role="status" hidden><strong id="night-title"></strong><span id="night-rule"></span></div>
     <div id="dashboard" hidden>
       <div id="caption-area"><p id="caption" aria-live="polite" hidden></p></div>
+      <div id="fare" role="group" hidden>
+        <i id="fare-coin"></i>
+        <p><span id="fare-text"></span><b id="fare-ask"></b></p>
+        <div id="fare-options"></div>
+        <i id="fare-time"></i>
+      </div>
       <div id="starter" aria-hidden="true" hidden><i id="starter-zone"></i><b id="starter-needle"></b></div>
       <div class="dash-body">
         <div class="dash-readout" aria-live="polite">
@@ -60,6 +66,7 @@
           <div class="modes">
             <button type="button" class="mode" id="endless"><span id="endless-label"></span><small id="endless-note"></small></button>
             <button type="button" class="mode" id="daily"><span id="daily-label"></span><small id="daily-note"></small></button>
+            <button type="button" class="mode" id="silent"><span id="silent-label"></span><small id="silent-note"></small></button>
           </div>
           <div id="items" role="group"></div>
           <p id="item-note"></p>
@@ -101,6 +108,8 @@
         <ul id="beings"></ul>
         <h3 id="clues-label"></h3>
         <ul id="clues"></ul>
+        <h3 id="riders-label"></h3>
+        <ul id="riders"></ul>
         <p id="clean-note"></p>
       </div>
     </section>

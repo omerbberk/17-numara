@@ -1,12 +1,11 @@
-import { createGame, ITEMS, TUNING } from './sim.js';
+import { createGame, ITEMS } from './sim.js';
 import { clampNight, DAILY, dailySeed, dayNumber, ENDLESS, isEndless, NIGHTS } from './nights.js';
-import { createRoute } from './stops.js';
 import { createArt } from './actors.js';
 import { createScene } from './scene.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
 import { drawCard } from './card.js';
-import { CLUES, FOUND_AFTER, SECRET } from './story.js';
+import { CLUES, FOUND_AFTER, partsTold, readTrips, SECRET, writeTrips } from './story.js';
 import { createUI, readPreference, savePreference } from './ui.js';
 import './style.css';
 
@@ -37,7 +36,7 @@ let speed = 1;
 let paused = false;
 let quietUntil = 0;
 const warmedStops = new Set();
-let warmedFor = -1;
+let warmedFor = '';
 let round = 0;
 let survived = 0;
 let record = Math.max(0, Math.trunc(Number(readPreference('record'))) || 0);
@@ -45,8 +44,14 @@ let fresh = false;
 let told = false;
 const seen = new Set((readPreference('seen') ?? '').split(',').filter(Boolean));
 let found = [];
-// Nights finished without losing anybody; all ten of them open the other ending.
-const clean = new Set((readPreference('clean') ?? '').split(',').map(Number).filter(number => number >= 1 && number <= NIGHTS.length));
+const nightSet = key => new Set((readPreference(key) ?? '').split(',').map(Number).filter(number => number >= 1 && number <= NIGHTS.length));
+// Nights finished without losing anybody; all of them together open the other ending.
+const clean = nightSet('clean');
+// Nights finished without the radio and the hints.
+const quiet = nightSet('quiet');
+let silent = readPreference('silent') === 'true' && unlocked >= ENDLESS;
+// How often each rider has made it home.
+const trips = readTrips(readPreference('home'));
 let item = readPreference('item');
 if (!ITEMS.includes(item) || unlocked <= FOUND_AFTER[item]) item = null;
 let spent = false;
@@ -60,13 +65,14 @@ function today() {
 const spotless = () => NIGHTS.every((_, index) => index + 1 === NIGHTS.length || clean.has(index + 1));
 
 function buildRound() {
-  ({ stops: route, legs } = createRoute(seed, night, TUNING, round));
   warmedStops.clear();
-  warmedFor = -1;
+  warmedFor = '';
   game = createGame({
-    seed, startStop: isEndless(night) ? 1 : startStop, night, round, spent, before: survived,
+    seed, startStop: isEndless(night) ? 1 : startStop, night, round, spent, before: survived, silent: silent && night !== DAILY,
     item: night === DAILY ? null : item, reunion: night === NIGHTS.length && startStop === 1 && spotless()
   });
+  // The game adds a stop to its own route whenever the long way is taken.
+  ({ route, legs } = game);
 }
 
 function newRound() {
@@ -80,7 +86,7 @@ function newRound() {
 
 // Remembers who was met; the notebook and first-time hints read from here.
 function discover(event) {
-  const name = event.type === 'meet' || event.type === 'pry' ? event.art :
+  const name = event.type === 'meet' || event.type === 'pry' ? event.art : event.type === 'tail' ? '17' :
     event.type === 'caught' ? event.culprit : event.type === 'eject' && event.kind !== 'human' ? event.kind : null;
   if (!name || seen.has(name)) return false;
   seen.add(name);
@@ -124,14 +130,28 @@ function door() {
   if (playing && !paused) game.pressDoor();
 }
 
+// Whoever got home tells a little more the next time the notebook is opened.
+function welcome(names) {
+  for (const name of names) {
+    const told = partsTold(trips[name] ?? 0);
+    trips[name] = (trips[name] ?? 0) + 1;
+    if (partsTold(trips[name]) > told && !found.includes(name)) found.push(name);
+  }
+  if (names.length) savePreference('home', writeTrips(trips));
+}
+
+function pay(index) {
+  if (playing && !paused) game.pay(index);
+}
+
 function light() {
   if (playing && !paused) game.pressLight();
 }
 
 const ui = createUI(art, signal, {
-  start, door, light,
+  start, door, light, pay,
   progress: () => ({
-    night, unlocked, seen, found, record, fresh, clean, item, total: survived, today: today(), secret: readPreference('secret') === 'true'
+    night, unlocked, seen, found, record, fresh, clean, quiet, silent, trips, item, total: survived, today: today(), secret: readPreference('secret') === 'true'
   }),
   storyNext() {
     if (playing) return;
@@ -141,6 +161,12 @@ const ui = createUI(art, signal, {
   night(value) {
     if (playing || (value === DAILY ? unlocked < 2 : value > unlocked)) return;
     night = value;
+    newRound();
+  },
+  silent() {
+    if (playing || unlocked < ENDLESS || night === DAILY) return;
+    silent = !silent;
+    savePreference('silent', String(silent));
     newRound();
   },
   item(name) {
@@ -209,12 +235,15 @@ function frame(now) {
   }
   const leg = view.phase === 'road' && view.leaving ? legs[view.stopIndex + 1] : null;
   if (leg?.kind === 'pry' || leg?.kind === 'stall') art.preload('cam-' + leg.art);
+  if (leg?.kind === 'fork') art.preload('levha-yol');
+  if (leg?.kind === 'tail') art.preload('on-17');
   if (leg?.kind === 'ahead') art.preload((leg.who === 'reversed' ? 'arka-' : '') + leg.art);
   if (leg?.kind === 'pry' || view.windowHunter === 'hortlak') art.preload('parmak');
   const nextStop = view.phase === 'road' ? view.leaving ? view.stopIndex + 1 : view.stopIndex : -1;
-  if (nextStop >= 0 && nextStop !== warmedFor) {
+  const nextUp = nextStop + '/' + route.length;
+  if (nextStop >= 0 && nextUp !== warmedFor) {
     // Fetch the next stop while driving so no placeholder ever shows at the door.
-    warmedFor = nextStop;
+    warmedFor = nextUp;
     art.preload('durak-' + (route[nextStop]?.kind ?? 'son'));
     for (const actor of route[nextStop]?.arrivals ?? []) {
       art.preload(actor.art);
@@ -240,6 +269,7 @@ function frame(now) {
     haptics(event);
   }
   game.events.length = 0;
+  if (view.phase === 'result') welcome(view.delivered);
   if (view.phase === 'result' && isEndless(night)) {
     survived += view.cleared;
     if (view.passed) {
@@ -265,6 +295,10 @@ function frame(now) {
     clean.add(night);
     savePreference('clean', [...clean].join(','));
     if (secret) savePreference('secret', 'true');
+  }
+  if (view.phase === 'result' && night <= NIGHTS.length && view.passed && view.silent && startStop === 1) {
+    quiet.add(night);
+    savePreference('quiet', [...quiet].join(','));
   }
   ui.update(view);
   audio.update(view, true);
@@ -310,11 +344,13 @@ try {
 function onKey(event) {
   // A door press that comes too late must not skip the result screen.
   if (!playing && event.code === 'Space' && performance.now() < quietUntil) event.preventDefault();
-  if (!playing || event.code !== 'Space' && event.code !== 'KeyF') return;
+  const choice = /^(?:Digit|Numpad)([123])$/.exec(event.code);
+  if (!playing || event.code !== 'Space' && event.code !== 'KeyF' && !choice) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   event.preventDefault();
   if (event.type !== 'keydown' || event.repeat) return;
   if (event.code === 'Space') door();
+  else if (choice) pay(choice[1] - 1);
   else light();
 }
 
@@ -338,6 +374,7 @@ function pageHide(event) {
 
 if (scene) {
   ui.setSeats(scene.seatPoints);
+  scene.setWords(ui.words);
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     playing = false;

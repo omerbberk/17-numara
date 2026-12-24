@@ -1,8 +1,8 @@
 import { strings } from './strings.js';
-import { HUNTERS } from './stops.js';
+import { HUNTERS, WALKERS } from './stops.js';
 import { DAILY, ENDLESS, hintNight, isEndless, NIGHTS } from './nights.js';
 import { ITEMS, TUNING } from './sim.js';
-import { CLUES, FOUND_AFTER, SECRET } from './story.js';
+import { CLUES, FOUND_AFTER, HOME_AT, partsTold, SECRET } from './story.js';
 
 export function readPreference(key) {
   try {
@@ -21,7 +21,7 @@ export function savePreference(key, value) {
 }
 
 // The notebook lists creatures from the road first, then the ones that sit among the riders.
-const pages = [...HUNTERS.map(art => [art, 'cam-' + art]), ['absent', 'yuz-yok'], ['reversed', 'ters-isci'], ['copy', 'kadin']];
+const pages = [...HUNTERS.map(art => [art, 'cam-' + art]), ['absent', 'yuz-yok'], ['reversed', 'ters-isci'], ['copy', 'kadin'], ['17', 'on-17']];
 
 export function createUI(art, signal, actions) {
   const byId = id => document.getElementById(id);
@@ -58,6 +58,8 @@ export function createUI(art, signal, actions) {
   const speech = byId('speech');
   const found = byId('found');
   const daily = byId('daily');
+  const silent = byId('silent');
+  const fare = byId('fare');
   const items = byId('items');
   const badge = byId('item-badge');
   const ward = byId('ward');
@@ -78,11 +80,12 @@ export function createUI(art, signal, actions) {
   let storyNight = 0;
   let storySecret = false;
   let warped = false;
-  const mirrorHints = ['hand', 'factory', 'coast', 'copy', 'human', 'visitor', 'echo', 'bell', 'falseBell', 'missed', 'slipped'];
+  const mirrorHints = ['hand', 'factory', 'coast', 'copy', 'human', 'visitor', 'echo', 'bell', 'falseBell', 'missed', 'slipped', 'fareOld', 'fooled', 'tail', 'tailGone'];
   // Hints fade out once a rule is a couple of nights old.
   const hintsUntil = {
-    grave: 1, bridge: 2, echo: 4, lie: 9, factory: 4, coast: 4, overtake: 4, pry: 6, lamp: 8, copy: 8,
-    bell: 4, falseBell: 4, aheadHuman: 6, aheadHunter: 6, aheadReversed: 6, stall: 9, printless: 6
+    grave: 1, bridge: 2, echo: 4, lie: 12, factory: 4, coast: 4, overtake: 4, pry: 6, lamp: 9, copy: 9,
+    bell: 4, falseBell: 4, aheadHuman: 6, aheadHunter: 6, aheadReversed: 6, stall: 10, printless: 6,
+    fareNew: 7, fareOld: 8, noteTrue: 10, noteLie: 11, forkHint: 12, tail: 13, tailGone: 13
   };
   let failure;
   let resultKey;
@@ -115,6 +118,14 @@ export function createUI(art, signal, actions) {
     return button;
   });
 
+  const fareButtons = [0, 1, 2].map(index => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.addEventListener('click', () => actions.pay(index), { signal });
+    byId('fare-options').append(button);
+    return button;
+  });
+
   function setText(element, text) {
     if (element.textContent !== text) element.textContent = text;
   }
@@ -128,7 +139,7 @@ export function createUI(art, signal, actions) {
       'door-label': copy.door, 'loss-label': copy.losses, share: copy.share,
       'radio-label': copy.radio, 'open-book': copy.book, 'book-title': copy.book, 'close-book': copy.close,
       'beings-label': copy.creatures, 'clues-label': copy.clues, 'endless-label': copy.endless,
-      'daily-label': copy.daily, 'card-save': copy.save, 'card-copy': copy.copyText, 'card-close': copy.close
+      'daily-label': copy.daily, 'silent-label': copy.silent, 'riders-label': copy.riders, 'fare-ask': copy.fareAsk, 'card-save': copy.save, 'card-copy': copy.copyText, 'card-close': copy.close
     };
     for (const [id, value] of Object.entries(text)) setText(byId(id), value);
     setText(language, locale === 'tr' ? 'EN' : 'TR');
@@ -149,7 +160,10 @@ export function createUI(art, signal, actions) {
   }
 
   function refreshNights() {
-    const { night, unlocked, record, clean, item, today } = actions.progress();
+    const { night, unlocked, record, clean, item, today, silent: hushed, quiet } = actions.progress();
+    silent.disabled = unlocked < ENDLESS || night === DAILY;
+    silent.setAttribute('aria-pressed', String(hushed && !silent.disabled));
+    setText(byId('silent-note'), unlocked < ENDLESS ? copy.silentLocked : night === DAILY ? copy.silentDaily : hushed ? copy.silentOn : copy.silentOff);
     endless.disabled = unlocked < ENDLESS;
     endless.setAttribute('aria-pressed', String(night === ENDLESS));
     setText(byId('endless-note'), endless.disabled ? copy.endlessLocked : record ? copy.record(record) : '');
@@ -169,11 +183,12 @@ export function createUI(art, signal, actions) {
     nightButtons.forEach((button, index) => {
       const number = index + 1;
       button.toggleAttribute('data-clean', clean.has(number));
+      button.toggleAttribute('data-quiet', quiet.has(number));
       button.disabled = number > unlocked;
       button.setAttribute('aria-pressed', String(number === night));
-      button.setAttribute('aria-label', copy.night(number) + (number > unlocked ? ', ' + copy.locked : clean.has(number) ? ', ' + copy.cleanNight : ''));
+      button.setAttribute('aria-label', copy.night(number) + (number > unlocked ? ', ' + copy.locked : (clean.has(number) ? ', ' + copy.cleanNight : '') + (quiet.has(number) ? ', ' + copy.silentNight : '')));
     });
-    setText(byId('rule-door'), copy.nightRules[night - 1]);
+    setText(byId('rule-door'), hushed && !silent.disabled ? copy.silentRule : copy.nightRules[night - 1]);
   }
 
   function syncSound() {
@@ -231,12 +246,12 @@ export function createUI(art, signal, actions) {
   }
 
   function fillBook() {
-    const { seen, unlocked, clean, secret } = actions.progress();
+    const { seen, unlocked, clean, secret, trips } = actions.progress();
     const page = (image, known, title, ...notes) => {
       const item = document.createElement('li');
       const picture = document.createElement('i');
       picture.style.backgroundImage = `url("${image}")`;
-      picture.toggleAttribute('data-figure', image.endsWith('/kadin.webp'));
+      picture.toggleAttribute('data-figure', WALKERS.some(name => image.endsWith('/' + name + '.webp')));
       item.append(picture);
       item.toggleAttribute('data-unknown', !known);
       const words = document.createElement('div');
@@ -259,6 +274,18 @@ export function createUI(art, signal, actions) {
     const [title, ...text] = copy.secret;
     if (unlocked > NIGHTS.length) clues.push(secret ? page(art.imageSource(SECRET), true, title, ...text) : page('', false, '?', copy.secretHint));
     byId('clues').replaceChildren(...clues);
+    byId('riders').replaceChildren(...WALKERS.map(name => {
+      const count = trips[name] ?? 0;
+      const told = partsTold(count);
+      const [called, ...parts] = copy.rider[name];
+      const entry = told ? page(art.imageSource(name), true, called, ...parts.slice(0, told)) : page(art.imageSource(name), false, '?', copy.riderLocked);
+      if (told && told < parts.length) {
+        const more = document.createElement('small');
+        more.textContent = copy.riderNext(HOME_AT[told] - count);
+        entry.lastElementChild.append(more);
+      }
+      return entry;
+    }));
     setText(byId('clean-note'), copy.clean(clean.size, NIGHTS.length));
   }
 
@@ -273,10 +300,10 @@ export function createUI(art, signal, actions) {
     const forever = isEndless(view.night);
     setText(byId('retry'), view.passed ? last ? copy.endless : copy.next : forever ? copy.again : copy.retry);
     found.hidden = !names.length;
-    setText(found, names.length ? copy.found(names.map(name => copy.beings[name][0]).join(', ')) : '');
+    setText(found, names.length ? copy.found(names.map(name => (copy.beings[name] ?? copy.rider[name])[0]).join(', ')) : '');
     setText(byId('end-title'), copy[view.ending === 'home' ?
       !view.humansHome ? 'emptyEnd' : !view.passed ? 'fewEnd' : last ? 'lastEnd' : 'homeEnd' :
-      { door: 'doorEnd', mirror: 'mirrorEnd', road: 'roadEnd', late: 'roadLate', stall: 'stallEnd' }[view.ending]]);
+      { door: 'doorEnd', mirror: 'mirrorEnd', road: 'roadEnd', late: 'roadLate', stall: 'stallEnd', bridge: 'bridgeEnd', tail: 'tailEnd' }[view.ending]]);
     if (view.night === DAILY) setText(byId('tally'), copy.dailyResult(total, today.tries));
     else if (forever) setText(byId('tally'), copy.survived(total, record, fresh));
     else setText(byId('tally'), copy.tally(view.humansHome, view.humansPossible) +
@@ -312,9 +339,11 @@ export function createUI(art, signal, actions) {
     }
     setText(count, String(view.count).padStart(2, '0'));
     const { ahead, stall } = view;
-    setText(byId('door-label'), stall ? copy.ignition : ahead ? copy.halt : copy.door);
-    setText(byId('light-label'), ahead ? copy.horn : copy.light);
-    setText(status, stall ? stall.jam ? copy.flooded : copy.ignitionHelp : ahead ? copy.haltHelp :
+    const fork = view.fork?.open ? view.fork : null;
+    const other = fork?.left === 'bridge' ? 'long' : 'bridge';
+    setText(byId('door-label'), stall ? copy.ignition : ahead ? copy.halt : fork ? copy.toLeft : copy.door);
+    setText(byId('light-label'), ahead ? copy.horn : fork ? copy.toRight : copy.light);
+    setText(status, stall ? stall.jam ? copy.flooded : copy.ignitionHelp : ahead ? copy.haltHelp : fork ? copy.roads[fork.left] :
       view.braking ? copy.braking : !view.canClose ? copy[view.phase] ?? '' : view.pry >= 0 ? copy.pull :
         view.alighting ? copy.gettingOff : view.coming ? copy.coming : view.calm ? copy.nobody : copy.doorHelp);
     updateExtras(view);
@@ -324,7 +353,7 @@ export function createUI(art, signal, actions) {
     light.disabled = !view.canLight;
     light.toggleAttribute('data-alarm', view.lampOut);
     light.toggleAttribute('data-lit', view.flash > 0);
-    setText(lightStatus, ahead ? copy.hornHelp : view.lampOut ? copy.lightCabin : view.canLight ? copy.lightCreature :
+    setText(lightStatus, ahead ? copy.hornHelp : fork ? copy.roads[other] : view.lampOut ? copy.lightCabin : view.canLight ? copy.lightCreature :
       view.fearless ? copy.lightUseless : copy.flashes(view.flashes));
     updateTalk(view);
     nightCard.hidden = view.time > 3.7;
@@ -338,7 +367,7 @@ export function createUI(art, signal, actions) {
     caption.hidden = !captionActive;
     if (captionActive) setText(caption, captionKey.startsWith('meet-') ?
       copy.beings[captionKey.slice(5)].filter((_, index) => index !== 1).join('. ') : copy[captionKey]);
-    mirror.toggleAttribute('data-alert', captionActive && ['factory', 'coast', 'copy', 'visitor', 'bell', 'slipped'].includes(captionKey));
+    mirror.toggleAttribute('data-alert', captionActive && ['factory', 'coast', 'copy', 'visitor', 'bell', 'slipped', 'fareOld', 'fooled'].includes(captionKey) || Boolean(view.tail?.near));
     const handVisible = view.hand >= 0 && screen === 'play';
     if (handVisible && hand.hidden) hand.src = art.imageSource('el-para');
     hand.hidden = !handVisible;
@@ -364,6 +393,7 @@ export function createUI(art, signal, actions) {
     const spent = view.item === 'nazar' && !view.ward;
     badge.hidden = !view.item || screen !== 'play';
     game.toggleAttribute('data-item', Boolean(view.item));
+    updateFare(view);
     if (view.item) {
       const picture = 'esya-' + view.item + (spent ? '-kirik' : '');
       if (badge.dataset.picture !== picture) {
@@ -387,6 +417,24 @@ export function createUI(art, signal, actions) {
     }
   }
 
+  // The tray lies on the dashboard, as far from the mirror as it gets.
+  function updateFare(view) {
+    fare.hidden = !view.fare;
+    if (!view.fare) return;
+    const { old, given, price, options, left, ready } = view.fare;
+    const picture = 'para-' + (old ? 'eski' : given);
+    if (fare.dataset.picture !== picture) {
+      fare.dataset.picture = picture;
+      byId('fare-coin').style.backgroundImage = `url("${art.imageSource(picture)}")`;
+    }
+    setText(byId('fare-text'), copy.fare(price, given));
+    fareButtons.forEach((button, index) => {
+      setText(button, String(options[index]));
+      button.disabled = !ready;
+    });
+    byId('fare-time').style.scale = left + ' 1';
+  }
+
   // The dispatcher stays readable until the door has been open for a moment.
   function updateTalk(view) {
     const listening = Boolean(call) && !view.lampOut && (['road', 'approach', 'opening'].includes(view.phase) ||
@@ -401,9 +449,12 @@ export function createUI(art, signal, actions) {
     }
   }
 
+  // Riders whose story has been told to the end have something else to say.
+  const lineOf = ({ voice, line }) => line === 1 && partsTold(actions.progress().trips[voice] ?? 0) === HOME_AT.length ? 2 : line;
+
   function say(event, view) {
     const line = document.createElement('li');
-    line.textContent = '“' + (event.line === 'lure' ? copy.lure : copy.lines[event.voice][event.line]) + '”';
+    line.textContent = '“' + (event.line === 'lure' ? copy.lure : copy.lines[event.voice][lineOf(event)]) + '”';
     speech.append(line);
     spoken.push({ until: view.time + 3.9 });
     if (spoken.length > 3) {
@@ -413,6 +464,7 @@ export function createUI(art, signal, actions) {
   }
 
   function showCaption(key, view) {
+    if (view.silent) return;
     if (hintNight(view.night, view.round) > (hintsUntil[key] ?? Infinity)) return;
     captionKey = key;
     captionUntil = view.time + (key === 'first' ? TUNING.garageGrace : TUNING.captionLength);
@@ -437,6 +489,11 @@ export function createUI(art, signal, actions) {
     if (event.type === 'ahead') key = { human: 'aheadHuman', hunter: 'aheadHunter', reversed: 'aheadReversed' }[event.who];
     if (['missed', 'passedBy', 'slipped', 'stall'].includes(event.type)) key = event.type;
     if (event.type === 'ward') key = 'warded';
+    if (event.type === 'fare') key = event.old ? 'fareOld' : 'fareNew';
+    if (event.type === 'note') key = event.lie ? 'noteLie' : 'noteTrue';
+    if (event.type === 'fork') key = 'forkHint';
+    if (['walkout', 'fooled', 'tail', 'tailGone'].includes(event.type)) key = event.type;
+    if (['paid', 'refused', 'withdrawn'].includes(event.type) && captionKey?.startsWith('fare') || event.type === 'turn' && captionKey === 'forkHint') captionKey = undefined;
     if (['stopFor', 'horn', 'started'].includes(event.type) && /^(ahead|stall)/.test(captionKey ?? '')) captionKey = undefined;
     if (event.type === 'open') {
       if (view.night === 1 && event.stopIndex === 0) key = 'first';
@@ -470,7 +527,7 @@ export function createUI(art, signal, actions) {
   let preloadedFaces;
   function warmFaces() {
     if (preloadedFaces) return;
-    preloadedFaces = [...HUNTERS, 'yok'].map(name => {
+    preloadedFaces = [...HUNTERS, 'yok', '17', 'dere'].map(name => {
       const asset = new Image();
       asset.src = art.imageSource('yuz-' + name);
       return asset;
@@ -497,6 +554,10 @@ export function createUI(art, signal, actions) {
   });
   on(daily, 'click', () => {
     actions.night(DAILY);
+    refreshNights();
+  });
+  on(silent, 'click', () => {
+    actions.silent();
     refreshNights();
   });
   on(byId('story-next'), 'click', actions.storyNext);
@@ -626,10 +687,15 @@ export function createUI(art, signal, actions) {
       clearTalk();
       setText(byId('night-title'), view.night === DAILY && !view.round ? copy.daily :
         isEndless(view.night) ? copy.round(view.round + 1) : copy.night(view.night));
-      setText(byId('night-rule'), copy.nightRules[view.night - 1]);
+      setText(byId('night-rule'), view.silent ? copy.silentRule : copy.nightRules[view.night - 1]);
       setScreen('play');
       measure();
       update(view);
+    },
+    // What gets written on the window and on the road sign.
+    words: {
+      note: ({ key, who }) => copy.writing[key](copy.named[who]),
+      get roads() { return copy.roads; }
     },
     home() {
       refreshNights();

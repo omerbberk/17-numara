@@ -218,6 +218,63 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     return maps.get(key);
   }
 
+  // The other seventeen, seen through the rear window: lamps first, then the whole front of it.
+  const chaserUniforms = { map: { value: null }, gap: { value: 0 }, time: { value: 0 }, ready: { value: 0 } };
+  const chaserMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: chaserUniforms,
+    vertexShader: 'varying vec2 at;\nvoid main() { at = (modelMatrix * vec4(position, 1.0)).xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform float gap, time, ready;
+      varying vec2 at;
+      void main() {
+        float size = 0.11 + 1.85 * pow(gap, 2.3);
+        vec2 sway = vec2(sin(time * 1.7) * 0.05, sin(time * 9.0) * 0.006) * (0.4 + gap);
+        vec2 local = (at - vec2(-0.74, 0.31 - size * 0.06) - sway) / size + 0.5;
+        // The mirror turns pictures around; the number on this one still reads the right way.
+        vec2 uv = vec2(1.0 - local.x, local.y);
+        vec4 body = texture2D(map, clamp(uv, 0.0, 1.0));
+        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+        vec3 color = body.rgb * body.a * inside * ready * smoothstep(0.35, 0.85, gap) * 0.95;
+        for (int i = 0; i < 2; i++) {
+          vec2 lamp = local - vec2(i == 0 ? 0.258 : 0.742, 0.348);
+          float d = dot(lamp, lamp);
+          color += vec3(1.0, 0.94, 0.62) * (exp(-d * 320.0) * 1.2 + exp(-d * 34.0) * (0.24 - 0.08 * gap) + 0.0009 / (d + 0.02));
+        }
+        float edge = smoothstep(-0.36, -0.26, at.y) * (1.0 - smoothstep(0.76, 0.86, at.y));
+        gl_FragColor = vec4(color * edge * smoothstep(0.0, 0.08, gap), 1.0);
+        #include <colorspace_fragment>
+      }`
+  });
+  const chaser = new THREE.Mesh(display, chaserMaterial);
+  chaser.position.set(-0.1, 0.27, -4.55);
+  chaser.scale.set(2.95, 0.60, 1);
+  chaser.visible = false;
+  cabin.add(chaser);
+  const glareMaterial = new THREE.MeshBasicMaterial({ color: 0xfff0b4, transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, map: fogMap });
+  const glare = new THREE.Mesh(box, glareMaterial);
+  glare.position.set(-0.74, 0.2, 2);
+  glare.scale.set(9, 4.6, 0.01);
+  glare.renderOrder = 5;
+  glare.visible = false;
+  cabin.add(glare);
+  let chaserMap = null;
+
+  function follow(view) {
+    const gap = view.tail?.gap ?? 0;
+    chaser.visible = glare.visible = gap > 0;
+    if (!chaser.visible) return 0;
+    if (!chaserMap) {
+      art.preload('on-17');
+      if (art.ready('on-17')) chaserUniforms.map.value = chaserMap = art.texture('on-17');
+    }
+    chaserUniforms.ready.value = chaserMap ? 1 : 0;
+    chaserUniforms.gap.value = gap;
+    chaserUniforms.time.value = reducedMotion.matches ? 0 : view.time;
+    glareMaterial.opacity = 0.09 * gap ** 3;
+    return gap;
+  }
+
   const tint = new THREE.Color();
   let rise = 0;
   return {
@@ -226,6 +283,8 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     render(view, rect, frame, streetLight) {
       const reflectionLost = view.ending === 'mirror';
       const dim = view.lampOut || view.stall ? 0.045 + (view.stall ? 0.05 : 0) : view.dark ? 0.27 : view.phase === 'dawn' ? 1.32 : 1.12 + streetLight * 0.20;
+      // Its headlights leave the riders in the dark, seen against the light.
+      const back = 1 - 0.5 * follow(view) ** 2;
       light.intensity = 1.9 * dim;
       aisle.intensity = 8 * dim;
       tint.setRGB(0.91, 1, 0.86);
@@ -268,7 +327,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         const { hem } = slot.layout;
         const glow = (standing ? 1 + rise * 0.35 : 1) * slot.layout.glow * (rider.kind === 'reversed' ? 1.5 : rider.kind === 'copy' ? 0.86 : 1);
         slot.hem.value.set(map.offset.y - 0.0001, map.offset.y + map.repeat.y * hem);
-        material.color.setRGB(1.34 * dim * glow, 1.32 * dim * glow, 1.22 * dim * glow);
+        material.color.setRGB(1.34 * dim * glow * back, 1.32 * dim * glow * back, 1.22 * dim * glow * back);
       }
       renderer.setRenderTarget(target);
       renderer.clear();
@@ -284,7 +343,8 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
       target.dispose();
       for (const { map } of maps.values()) map.dispose();
       for (const slot of seats) slot.sprite.material.dispose();
-      for (const material of [...shellMaterials, ...modelMaterials.keys(), fogMaterial, displayMaterial]) material.dispose();
+      for (const material of [...shellMaterials, ...modelMaterials.keys(), fogMaterial, displayMaterial, chaserMaterial, glareMaterial]) material.dispose();
+      chaserMap?.dispose();
       fogMap.dispose();
       box.dispose();
       display.dispose();

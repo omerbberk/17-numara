@@ -54,7 +54,7 @@ test('Letting go of the door on the road, the lamp or the headlights has a price
     play(seed, (game, state) => {
       events.push(...game.events.map(event => event.type));
       if (!state.lampOut) perfect(game, state);
-    }, 0.05, 1, 7);
+    }, 0.05, 1, 8);
     if (events.includes('visitor')) lazy.lamp++;
     const noFlash = play(seed, (game, state) => perfect({ ...game, pressLight() {} }, state), 0.05, 1, 2);
     if (noFlash.ending === 'door') lazy.flash++;
@@ -241,7 +241,7 @@ test('A copy boards with the face of somebody who already sits inside', () => {
         assert(game.view().board.some(rider => rider?.kind === 'human' && rider.art === art));
       }
       perfect(game, state);
-    }, 0.05, 1, 7);
+    }, 0.05, 1, 8);
   }
   assert(copies > 0);
 });

@@ -25,7 +25,8 @@ export function createLook(renderer) {
       aspect: { value: 1 }, travel: { value: 0 }, lamp: { value: 0 }, time: { value: 0 },
       dawn: { value: 0 }, flash: { value: 0 }, aperture: { value: new THREE.Vector4() }, crop: { value: new THREE.Vector4() },
       front: { value: 0 }, heading: { value: new THREE.Vector2() }, lens: { value: new THREE.Vector2(1, 1) }, eye: { value: 1.8 },
-      snow: { value: 0 }, skyline: { value: 0.5 }, beams: { value: 1 }
+      snow: { value: 0 }, skyline: { value: 0.5 }, beams: { value: 1 },
+      fork: { value: new THREE.Vector3() }, span: { value: new THREE.Vector2(99, 99) }, rails: { value: 0 }
     },
     fragmentShader: `
       uniform sampler2D plate;
@@ -33,7 +34,9 @@ export function createLook(renderer) {
       uniform vec2 anchor;
       uniform vec4 aperture, crop;
       uniform float front, eye, snow, skyline, beams;
-      uniform vec2 heading, lens;
+      uniform vec2 heading, lens, span;
+      uniform vec3 fork;
+      uniform float rails;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float ripple(vec2 p) {
@@ -41,6 +44,13 @@ export function createLook(renderer) {
         vec2 blend = smoothstep(0.0, 1.0, fract(p));
         return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), blend.x),
           mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), blend.x), blend.y);
+      }
+      // How far each of the two roads has left the middle; fork = (split distance, chosen side, progress).
+      vec2 branches(float depth) {
+        float away = max(0.0, depth - fork.x);
+        float bow = away * away / (away + 5.0) * 0.62 * step(0.01, fork.x);
+        float taken = fork.y == 0.0 ? 1.0 : fork.y;
+        return vec2(taken * bow * (1.0 - fork.z), -taken * bow * (1.0 + 1.6 * fork.z));
       }
       // The road as the driver sees it: every pixel is a ray that meets the ground or the trees.
       vec3 roadAhead() {
@@ -52,7 +62,9 @@ export function createLook(renderer) {
         vec3 color = ray.y < ridge ? sky * 0.38 : sky;
         if (ray.y < -0.004) {
           float depth = eye / -ray.y;
+          vec2 ways = branches(depth);
           float across = ray.x * depth + 1.45;
+          across = abs(across - ways.x) < abs(across - ways.y) ? across - ways.x : across - ways.y;
           float reach = exp(-depth * 0.085) * smoothstep(0.6, 4.6, depth);
           float grain = ripple(vec2(across * 9.0, (depth + along) * 5.0));
           float patches = ripple(vec2(across * 0.9, (depth + along) * 0.45));
@@ -67,7 +79,16 @@ export function createLook(renderer) {
           float rut = exp(-pow((abs(across - 1.45) - 0.72) * 4.6, 2.0));
           cover *= 1.0 - 0.52 * rut;
           vec3 ground = mix(mix(tar, grass, verge), cover, snow * 0.94);
-          color = mix(sky * 0.5, ground, clamp(reach * (0.16 + 1.25 * spread) * beams, 0.0, 1.0));
+          float lit = clamp(reach * (0.16 + 1.25 * spread) * beams, 0.0, 1.0);
+          // On the bridge there is only water beside the road, and past the broken edge there is nothing.
+          float torn = span.y + (ripple(vec2(across * 1.7, 4.0)) - 0.5) * 1.9 + (ripple(vec2(across * 9.0, 8.0)) - 0.5) * 0.5;
+          float deck = smoothstep(span.x, span.x + 0.3, depth);
+          float gone = max(deck * smoothstep(3.25, 3.4, abs(across)), smoothstep(torn, torn + 0.12, depth));
+          float swell = ripple(vec2(ray.x * 60.0 + time * 0.9, 7.0 / max(-ray.y, 0.02) + time * 1.3));
+          vec3 water = vec3(0.0012, 0.0021, 0.0018) + vec3(0.012, 0.017, 0.013) * pow(swell, 6.0) * spread;
+          float lip = smoothstep(torn - 0.5, torn - 0.05, depth) * (1.0 - smoothstep(torn, torn + 0.12, depth));
+          ground += vec3(0.10, 0.10, 0.075) * lip * (0.5 + 0.5 * grain);
+          color = mix(mix(sky * 0.5, ground, lit), water, gone);
         }
         for (int i = 0; i < 9; i++) {
           float spot = float(i) + 1.0;
@@ -76,15 +97,28 @@ export function createLook(renderer) {
           for (int j = 0; j < 2; j++) {
             float flank = j == 0 ? -1.0 : 1.0;
             float seedling = hash(vec2(id, flank * 7.0));
-            float x = (flank * (4.4 + 2.6 * seedling) - 1.25) / depth;
+            vec2 ways = branches(depth);
+            float x = (flank * (4.4 + 2.6 * seedling) + (flank < 0.0 ? min(ways.x, ways.y) : max(ways.x, ways.y)) - 1.25) / depth;
             float bend = (ray.y * depth + eye) * 0.05 * (seedling - 0.5) / depth;
             float thick = (0.11 + 0.13 * hash(vec2(id, flank * 3.0))) / depth;
             float bark = 1.0 - smoothstep(thick * 0.72, thick, abs(ray.x - x - bend));
-            bark *= step(-eye / depth, ray.y) * step(ray.y, (4.5 + 3.0 * seedling) / depth);
+            bark *= step(depth, span.x + 0.8) * step(-eye / depth, ray.y) * step(ray.y, (4.5 + 3.0 * seedling) / depth);
             float lit = exp(-depth * 0.095) * exp(-ray.x * ray.x * 1.7) * beams;
             vec3 wood = vec3(0.050, 0.052, 0.036) * lit * (0.35 + 0.65 * hash(floor(vec2(ray.x * 260.0, ray.y * 60.0))));
             color = mix(color, wood + snow * vec3(0.03) * lit * step(thick * 0.1, ray.x - x - bend), bark);
           }
+        }
+        // Railings: two bars on posts along both edges of the deck, torn off where it ends.
+        for (int j = 0; j < 2; j++) {
+          float plane = (j == 0 ? -3.5 : 3.5) - 1.45;
+          float depth = plane / (abs(ray.x) < 0.0005 ? 0.0005 : ray.x);
+          if (depth < span.x || depth > span.y + 0.7 || depth > 40.0) continue;
+          float bent = max(0.0, depth - span.y + 1.6) * 0.42;
+          float height = ray.y * depth + eye + bent;
+          float bars = 1.0 - smoothstep(0.035, 0.06, min(abs(height - 0.98), abs(height - 0.52)));
+          float posts = (1.0 - smoothstep(0.05, 0.08, abs(fract((depth + along) / 2.2) - 0.5) * 2.2)) * step(0.0, height) * step(height, 1.0);
+          float lit = exp(-depth * 0.09) * exp(-ray.x * ray.x * 1.1) * beams;
+          color = mix(color, vec3(0.120, 0.112, 0.074) * lit + vec3(0.0016), max(bars, posts));
         }
         return color;
       }
@@ -140,6 +174,15 @@ export function createLook(renderer) {
         float wet = smoothstep(0.0, 0.11, below) * exp(-spread * spread * 150.0) * (0.25 + waves) * (1.0 - snow);
         vec3 night = vec3(0.0021, 0.0026, 0.0021) * (1.0 - silhouette * 0.72) * (0.6 + pos.y) +
           pulse * (glow * 0.037 * (1.0 - silhouette * 0.95) + wet * 0.019) * vec3(0.90, 0.91, 0.67);
+        if (rails > 0.0) {
+          // Crossing: railings rush past the door and the water shows underneath.
+          float post = 1.0 - smoothstep(0.028, 0.05, abs(fract(vUv.x * 3.4 - travel * 5.4) - 0.5));
+          float bar = 1.0 - smoothstep(0.006, 0.011, min(abs(pos.y + 0.055), abs(pos.y + 0.125)));
+          float iron = max(bar, post * step(pos.y, -0.05)) * step(-0.24, pos.y);
+          float glint = pow(ripple(vec2(vUv.x * 34.0 + time, below * 150.0 - time * 0.7)), 7.0) * smoothstep(0.0, 0.05, below);
+          vec3 river = vec3(0.0010, 0.0017, 0.0015) * (1.0 + pos.y) + glint * vec3(0.016, 0.021, 0.016) * (0.35 + pulse);
+          night = mix(night, mix(river, vec3(0.034, 0.033, 0.022) * (0.20 + 0.95 * pulse), iron), rails);
+        }
         float spill = exp(-dot(opening * 0.62, opening * 0.62));
         painted *= mix(0.86 + spill * 0.28, 1.12, dawn);
         // Headlights wash the stop in a cold cone.
@@ -212,7 +255,16 @@ export function createLook(renderer) {
       const { reveal, shift } = stopMotion(view);
       uniforms.crop.value.x += shift;
       uniforms.aspect.value = camera.aspect;
-      uniforms.front.value = view.ahead?.turn ?? 0;
+      uniforms.front.value = view.front;
+      const { fork } = view;
+      const side = fork?.choice ? (fork.choice === fork.left ? -1 : 1) : 0;
+      const bend = fork ? Math.min(1, fork.after * 1.5) : 0;
+      // The split rolls closer at the speed of the ground, then the chosen road straightens out.
+      uniforms.fork.value.set(fork ? Math.max(5, 27 - fork.time * 4.05) : 0, side, bend * bend * (3 - 2 * bend));
+      const bridge = fork?.choice === 'bridge';
+      const start = bridge ? Math.max(0.5, 15 - fork.after * 20) : 99;
+      uniforms.span.value.set(start, fork?.falling ? Math.max(0.2, 23 - fork.after * 27) : 99);
+      uniforms.rails.value = view.onBridge ? 1 : 0;
       uniforms.heading.value.set(heading.x, heading.y);
       const reach = Math.tan(camera.fov * Math.PI / 360);
       uniforms.lens.value.set(reach * camera.aspect, reach);

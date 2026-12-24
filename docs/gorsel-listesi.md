@@ -42,3 +42,10 @@ Oturan kişinin **ensesi**, omuzdan yukarısı, 384×384, saydam. Kıyafet yür�
 - `ipucu-kaset.webp`, `ipucu-nazar.webp`, `ipucu-iz.webp` (768×768): bantı saçılmış kaset, çatlak nazar boncuğu, köprüye giden tek yönlü lastik izi.
 - `esya-fener.webp`, `esya-kaset.webp`, `esya-nazar.webp`, `esya-nazar-kirik.webp` (192×192): torpido eşyaları.
 - `son-sabah.webp` (768×768): `ipucu-2`'deki garajın sabahı; eksik anahtar yerinde, saat 06.10.
+
+## On dört gece sürümü ekleri (Blender, `blender/ipucu/sahne.py`)
+- `ipucu-para.webp`, `ipucu-levha.webp`, `ipucu-cizgi.webp`, `ipucu-hurda.webp` (768×768): eski paralar, dere yatağındaki levha, camdaki yedi çizgi, dere yatağındaki 17.
+- `yuz-17.webp`, `yuz-dere.webp` (768×768): iki yeni son. Aynadaki 17 yetişti; dolmuş köprüden uçtu.
+- `on-17.webp` (512×512, saydam): aynada arkadan gelen dolmuş. Rakam ayna düzeltmesi `src/mirror.js` içinde yapılır.
+- `levha-yol.webp` (640×640, saydam): iki boş yol levhası. Yer adlarını `src/scene.js` seçili dilde yazar.
+- `para-10.webp`, `para-20.webp`, `para-eski.webp` (160×160, saydam): düz sikkeler, gerçek para tasarımı değil.

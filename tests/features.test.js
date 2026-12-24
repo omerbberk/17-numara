@@ -5,6 +5,8 @@ import { DAILY, ENDLESS, NIGHTS, nightRules } from '../src/nights.js';
 import { createRoute, HUNTERS, WALKERS } from '../src/stops.js';
 import { stalk } from '../src/framing.js';
 import { strings } from '../src/strings.js';
+import { CLUES, HOME_AT, partsTold, readTrips, writeTrips } from '../src/story.js';
+import { canWrite } from '../src/writing.js';
 import { perfect } from './players.js';
 
 const nights = [...NIGHTS.keys()].map(index => index + 1);
@@ -106,17 +108,22 @@ test('Hortlak pries at the door on the road after it was shut in its face', () =
   assert(held > 0);
 });
 
-test('The dispatcher tells the truth for eight nights, then somebody else joins in', () => {
+test('The dispatcher tells the truth for ten nights, then somebody else joins in', () => {
   for (const night of [...nights, ENDLESS]) {
     for (let seed = 0; seed < 60; seed++) {
       const { calls, stops, legs, rules } = route(seed, night);
-      const spoken = calls.filter(Boolean);
+      const spoken = calls.filter(call => call && call.place !== 'fork');
       const lies = spoken.filter(call => call.lie).length;
       assert.equal(lies, Math.min(rules.lies ?? 0, spoken.length));
-      if (night < 9) assert.equal(lies, 0);
+      if (night < 11) assert.equal(lies, 0);
       else assert(spoken[0].lie && lies < spoken.length, 'both voices are heard');
       calls.forEach((call, index) => {
         if (!call) return;
+        if (call.place === 'fork') {
+          assert.equal(legs[index].kind, 'fork');
+          assert.equal(call.message, call.lie ? 'bridgeLie' : legs[index].closed ? 'bridgeClosed' : 'bridgeOpen');
+          return;
+        }
         assert.equal(call.place, stops[index].kind);
         assert.notEqual(legs[index]?.kind, 'lamp');
         if (!call.lie && call.message !== 'unsure') assert.equal(call.message, stops[index].type);
@@ -129,7 +136,7 @@ test('Only the real dispatcher signs off, in both languages', () => {
   for (const [locale, word] of [['tr', 'tamam.'], ['en', 'over.']]) {
     const { calls } = strings[locale];
     for (const [message, text] of Object.entries(calls)) {
-      assert.equal(text.endsWith(word), !['empty', 'all', 'wait'].includes(message), `${locale} ${message}`);
+      assert.equal(text.endsWith(word), !['empty', 'all', 'wait', 'bridgeLie'].includes(message), `${locale} ${message}`);
     }
     assert.deepEqual(Object.keys(calls), Object.keys(strings.tr.calls));
   }
@@ -168,7 +175,7 @@ test('The endless night keeps getting harder, stays fair, and cannot be mashed',
       assert.equal(new Set(people).size, people.length);
       const state = run({ seed, night: ENDLESS, round }, perfect);
       assert(state.passed, `round ${round} seed ${seed} ${state.ending}`);
-      assert.equal(state.cleared, now.stops.length);
+      assert.equal(state.cleared + state.crossed, now.stops.length + now.fork);
       assert(!run({ seed, night: ENDLESS, round }, game => { game.pressDoor(); game.pressLight(); }).passed);
     }
   }
@@ -177,9 +184,32 @@ test('The endless night keeps getting harder, stays fair, and cannot be mashed',
 test('Every creature, clue, voice and place has its words in both languages', () => {
   for (const copy of [strings.tr, strings.en]) {
     assert.deepEqual(Object.keys(copy).sort(), Object.keys(strings.tr).sort());
-    for (const name of [...HUNTERS, 'absent', 'reversed', 'copy']) assert.equal(copy.beings[name].length, 3);
-    for (const art of WALKERS) assert.equal(copy.lines[art].length, 2);
+    for (const name of [...HUNTERS, 'absent', 'reversed', 'copy', '17']) assert.equal(copy.beings[name].length, 3);
+    for (const art of WALKERS) {
+      assert.equal(copy.lines[art].length, 3);
+      assert.equal(copy.rider[art].length, 1 + HOME_AT.length);
+    }
     assert.equal(copy.story.length, NIGHTS.length);
     assert.equal(copy.nightRules.length, DAILY);
   }
+});
+
+test('Every message on the window can be written with a finger, and every rider has a name for it', () => {
+  for (const copy of [strings.tr, strings.en]) {
+    for (const art of WALKERS) {
+      for (const write of Object.values(copy.writing)) {
+        const rows = write(copy.named[art]);
+        assert.equal(rows.length <= 2, true);
+        for (const row of rows) assert(row && canWrite(row), row);
+      }
+    }
+  }
+});
+
+test('Riders tell their story in four parts and the count survives being stored', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 60].map(partsTold), [0, 1, 2, 2, 3, 3, 4, 4]);
+  const trips = { kadin: 3, bekci: 1 };
+  assert.deepEqual(readTrips(writeTrips(trips)), trips);
+  for (const text of [null, '', 'kadin', 'kadin:x,:3,isci:-1']) assert.deepEqual(readTrips(text), {});
+  assert.equal(CLUES.length, NIGHTS.length);
 });

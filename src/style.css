@@ -533,7 +533,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   14%, 78% { opacity: 1; }
 }
 
-#nights { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+#nights { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
 #nights button {
   position: relative;
   padding: 0;
@@ -544,7 +544,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   color: #d9dbb4;
   font: 750 17px var(--mono);
 }
-#nights button:hover:not(:disabled) { background: #30392a; }
+#nights button:hover:not(:disabled, [aria-pressed="true"]) { background: #30392a; }
 #nights button[aria-pressed="true"] { background: #c4ce64; color: #171c12; border-color: #e2f180; }
 #nights button:disabled { opacity: 0.38; cursor: default; }
 #result .secondary { margin: 9px 7px 0 0; }
@@ -599,7 +599,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   #caption-area[data-mirror] { inset: calc(var(--mirror-bottom, 36vh) + 10px + var(--radio-height, 0px)) auto auto 12px; }
 }
 .choices { max-width: 392px; }
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 5px; }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 5px; }
 .mode {
   display: grid;
   align-content: center;
@@ -614,7 +614,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   font-weight: 750;
 }
 .mode small { font-size: 13px; font-weight: 600; color: #b5bb91; }
-.mode:hover:not(:disabled) { background: #30392a; }
+.mode:hover:not(:disabled, [aria-pressed="true"]) { background: #30392a; }
 .mode[aria-pressed="true"] { background: #c4ce64; color: #171c12; border-color: #e2f180; }
 .mode[aria-pressed="true"] small { color: #30361c; }
 .mode:disabled { cursor: default; color: #8b9078; border-color: #3d4433; }
@@ -712,7 +712,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   line-height: 1.15;
 }
 #items i { width: 38px; height: 38px; border-radius: 3px; background: #070a07 center / cover; }
-#items button:hover:not(:disabled) { background: #30392a; }
+#items button:hover:not(:disabled, [aria-pressed="true"]) { background: #30392a; }
 #items button[aria-pressed="true"] { background: #c4ce64; color: #171c12; border-color: #e2f180; }
 #items button:disabled { cursor: default; color: #8b9078; border-color: #3d4433; font-size: 12px; font-weight: 600; }
 #items button:disabled i { filter: brightness(0.35) saturate(0.4); }
@@ -815,4 +815,82 @@ h1 { font-size: clamp(52px, min(10.5vw, 15vh), 152px); }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   .route { align-self: flex-start; padding-top: 5px; }
+}
+
+.mode { padding: 5px 8px; font-size: 14px; }
+.mode small { font-size: 12px; }
+/* A line under a night means it was driven without radio and hints. */
+#nights button[data-quiet]::before {
+  content: '';
+  position: absolute;
+  inset: auto 24% 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+/* Change has to be counted here while the mirror keeps moving up there. */
+#fare {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  max-width: 880px;
+  margin: 0 auto 9px;
+  padding: 7px 9px 10px 7px;
+  border: 2px solid #676d50;
+  border-radius: 8px;
+  background: var(--wear), linear-gradient(170deg, #2c3325f2, #141b14f2);
+  box-shadow: inset 0 2px 0 #b4b88040, 0 4px 14px #000c;
+  overflow: hidden;
+  pointer-events: auto;
+  animation: tray 0.22s ease-out;
+}
+@keyframes tray {
+  from { transform: translateY(26px); opacity: 0; }
+}
+#fare-coin { width: clamp(52px, 8.4vh, 88px); aspect-ratio: 1; background: center / contain no-repeat; filter: drop-shadow(0 3px 5px #000c); }
+#fare p { margin: 0; display: grid; gap: 2px; font-size: clamp(14px, 2vh, 22px); line-height: 1.2; color: #d6d8b0; }
+#fare-ask { font: 700 clamp(18px, 2.8vh, 31px)/1.1 Georgia, serif; color: #f2dfb6; }
+#fare-options { display: flex; gap: 6px; }
+#fare-options button {
+  min-width: clamp(46px, 7.4vh, 78px);
+  min-height: clamp(48px, 7.4vh, 78px);
+  padding: 0 6px;
+  border: 1px solid #8b9569;
+  border-bottom: 4px solid #11180e;
+  border-radius: 6px;
+  background: linear-gradient(170deg, #565b43, #252e24 60%);
+  color: #f0f3c6;
+  font: 800 clamp(20px, 3.2vh, 35px)/1 var(--mono);
+}
+#fare-options button:hover:not(:disabled) { background: linear-gradient(170deg, #6c7353, #333f2f 60%); }
+#fare-options button:active:not(:disabled) { transform: translateY(2px); }
+#fare-options button:disabled { opacity: 0.55; cursor: default; }
+#fare-time { position: absolute; inset: auto 0 0; height: 4px; background: #ff8063; transform-origin: 0 50%; }
+
+#riders i[data-figure] { background-size: auto 165%; background-position: 14% 4%; }
+.book-pages small { display: block; margin-top: 2px; color: #8f957c; font-size: clamp(13px, 1.6vh, 15px); }
+#riders p:last-child:not(:only-of-type), #riders p:nth-last-child(2):not(:only-of-type) { color: #c9ccaa; }
+@media (orientation: portrait) {
+  #fare { grid-template-columns: auto minmax(0, 1fr); gap: 6px 11px; }
+  #fare-coin { grid-row: 1 / 3; width: 74px; }
+  #fare p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; font-size: 16px; }
+  #fare-ask { font-size: 18px; }
+  #fare-options button { flex: 1; min-height: 46px; }
+  /* What a rider says floats above the caption, and above the tray when it is out. */
+  #speech { inset: auto 12px calc(max(13px, env(safe-area-inset-bottom)) + 138px); }
+  #game:has(#fare:not([hidden])) #speech { bottom: calc(max(13px, env(safe-area-inset-bottom)) + 246px); }
+}
+@media (orientation: landscape) {
+  #fare { max-width: none; margin-inline: 0; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #fare { margin-bottom: 6px; padding: 4px 6px 8px 5px; }
+  #fare-coin { width: 46px; }
+  #fare-options button { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fare { animation: none; }
 }

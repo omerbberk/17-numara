@@ -57,12 +57,14 @@ const lieAbout = {
 function createCalls(random, stops, legs, rules, night) {
   const calls = legs.map((leg, index) => {
     const stop = stops[index];
+    // At a fork the dispatcher talks about the road. Whoever leaves out the "over" wants the bridge.
+    if (leg?.kind === 'fork') return { place: 'fork', message: leg.lie ? 'bridgeLie' : leg.closed ? 'bridgeClosed' : 'bridgeOpen', lie: leg.lie };
     if (!index || !stop || leg?.kind === 'lamp') return null;
     // Now and then the dispatcher cannot tell either, so "not sure" never gives a fake away.
     const unsure = stop.type === 'sahte' || night > 2 && ['takip', 'kapis'].includes(stop.type) && random() < 0.4;
     return { place: stop.kind, message: unsure ? 'unsure' : stop.type, lie: false };
   });
-  const open = calls.flatMap((call, index) => call ? [index] : []);
+  const open = calls.flatMap((call, index) => call && call.place !== 'fork' ? [index] : []);
   for (let left = rules.lies ?? 0; left > 0 && open.length; left--) {
     // The first call of a night with lies is always one of them.
     const at = left === rules.lies ? 0 : Math.floor(random() * open.length);
@@ -72,8 +74,8 @@ function createCalls(random, stops, legs, rules, night) {
   return calls;
 }
 
-export function createRoute(seed, night, tuning, round = 0) {
-  const rules = nightRules(night, round);
+export function createRoute(seed, night, tuning, round = 0, silent = false) {
+  const rules = nightRules(night, round, silent);
   const random = seededRandom((seed ^ Math.imul(night + round * 16, 0x9e3779b1)) >>> 0);
   const pick = items => items[Math.floor(random() * items.length)];
   const nextHunter = shuffledBag(random, HUNTERS);
@@ -149,7 +151,7 @@ export function createRoute(seed, night, tuning, round = 0) {
     kiyamet: () => [human(tuning.runFirst), fake(tuning.runSecond), human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)]
   };
 
-  const stops = rules.stops.map((entry, index) => {
+  const buildStop = (entry, index) => {
     const [type, forced] = pick(entry.split('|')).split(':');
     nextFake = forced ?? null;
     const calm = type === 'bekle' || type === 'tuzak';
@@ -162,7 +164,8 @@ export function createRoute(seed, night, tuning, round = 0) {
     const stop = { kind: index === 0 ? 'garaj' : calm ? nextQuietPlace() : nextOpenPlace(), type, calm, arrivals };
     if (type === 'zil' || alightAt[type]) stop.bell = { alightAt: alightAt[type] ?? 0 };
     return stop;
-  });
+  };
+  const stops = rules.stops.map(buildStop);
 
   // legs[0] leads to the first stop, legs[n] follows stop n.
   const legs = Array(stops.length + 1).fill(null);
@@ -174,18 +177,36 @@ export function createRoute(seed, night, tuning, round = 0) {
     const who = strangers.splice(rules.lesson === 'ahead' && crowd.length && !legs[1] ? 0 : Math.floor(random() * strangers.length), 1)[0];
     return { who, art: who === 'human' ? human(0).art : who === 'reversed' ? pick(REVERSED) : nextHunter() };
   };
+  const faked = index => stops[index - 1].arrivals.some(actor => !['human', 'hunter'].includes(actor.kind));
+  // At least every other fork can be trusted, and the first one always.
+  const forks = [];
+  const fork = (index, first) => {
+    if (!forks.length) forks.push({ closed: true, lie: true }, { closed: false, lie: false }, { closed: true, lie: false });
+    const { closed, lie } = first ? { closed: true, lie: false } : forks.splice(Math.floor(random() * forks.length), 1)[0];
+    // The long way has one more stop. Once everybody has been met, only strangers wait there.
+    const extra = buildStop(crowd.length > 1 ? 'takip|cift|tek' : 'sahte|cifte', 1);
+    const near = [stops[index - 1].kind, stops[index]?.kind];
+    extra.kind = pick(OPEN_PLACES.filter(place => !near.includes(place)));
+    return { kind: 'fork', closed, lie: lie && !silent, left: random() < 0.5 ? 'bridge' : 'long', extra };
+  };
+  const build = (kind, index, first) => {
+    if (kind === 'ahead') return { kind, ...stranger() };
+    if (kind === 'fork') return fork(index, first);
+    if (kind === 'fare' || kind === 'note' || kind === 'tail') return { kind };
+    return { kind, art: stops[index - 1].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
+  };
   const place = kind => {
     const free = legs.flatMap((leg, index) => index && !leg && !stops[index]?.bell ? [index] : []);
-    const quiet = free.filter(index => !stops[index - 1].arrivals.some(actor => !['human', 'hunter'].includes(actor.kind)));
-    const index = pick(quiet.length ? quiet : free);
-    if (kind === 'ahead') legs[index] = { kind, ...stranger() };
-    else legs[index] = { kind, art: stops[index - 1].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
+    if (!free.length) return;
+    // Some of it only matters with a stranger aboard, the rest should not come right after one.
+    const wanted = free.filter(index => ['fare', 'note', 'tail'].includes(kind) === faked(index));
+    const index = pick(wanted.length ? wanted : free);
+    legs[index] = build(kind, index, false);
   };
-  if (rules.lesson === 'ahead') legs[1] = { kind: 'ahead', ...stranger() };
-  else if (rules.lesson) legs[1] = { kind: rules.lesson, art: stops[0].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
-  for (const kind of ['pry', 'lamp', 'stall', 'ahead']) {
+  if (rules.lesson) legs[1] = build(rules.lesson, 1, true);
+  for (const kind of ['tail', 'pry', 'lamp', 'stall', 'ahead', 'fork', 'note', 'fare']) {
     for (let left = rules[kind] - (rules.lesson === kind ? 1 : 0); left > 0; left--) place(kind);
   }
   const calls = createCalls(seededRandom((seed ^ Math.imul(night + round * 16, 0x27d4eb2f)) >>> 0), stops, legs, rules, night);
-  return { night, rules, stops, legs, calls };
+  return { night, rules, stops, legs, calls: silent ? calls.map(() => null) : calls };
 }

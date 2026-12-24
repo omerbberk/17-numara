@@ -154,7 +154,7 @@ test('Seats and the route stand still while somebody is on the road or the engin
 
 test('The engine starts only in the green, mashing floods it and waiting is fatal', () => {
   for (let seed = 0; seed < 40; seed++) {
-    const start = () => run({ seed, night: 8 }, perfect, state => state.stall).game;
+    const start = () => run({ seed, night: 9 }, perfect, state => state.stall).game;
     const mash = start();
     while (mash.state().stall && !mash.state().ending) {
       mash.pressDoor();
@@ -176,7 +176,7 @@ test('The engine starts only in the green, mashing floods it and waiting is fata
     assert.equal(wait.state().ending, 'stall');
     assert(near > 0.6);
 
-    const { state } = run({ seed, night: 8 }, perfect);
+    const { state } = run({ seed, night: 9 }, perfect);
     assert.equal(state.ending, 'home');
   }
 });
@@ -205,7 +205,7 @@ test('The bead saves the driver once, then stays cracked', () => {
   assert(!createGame({ seed: 3, night: 4, item: 'nazar', spent: true }).view().ward);
   let warded = 0;
   for (let seed = 0; seed < 30; seed++) {
-    const { log, state } = run({ seed, night: 8, item: 'nazar' }, (game, state) => { if (!state.stall && !state.ahead) perfect(game, state); });
+    const { log, state } = run({ seed, night: 9, item: 'nazar' }, (game, state) => { if (!state.stall && !state.ahead) perfect(game, state); });
     const cracks = log.filter(event => event.type === 'ward').length;
     assert(cracks <= 1);
     warded += cracks;

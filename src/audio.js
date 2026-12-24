@@ -362,6 +362,73 @@ export function createAudio(muted) {
             }
           });
           break;
+        case 'fare':
+          from(0.5, -0.4, -0.4, () => {
+            coin();
+            if (event.old) air(0.5, 0.10, 340, 'bandpass', 0.16);
+          });
+          if (!event.old) atSeat(event.seat, () => murmur(168, 21, 5, 0.17, 0.3));
+          break;
+        case 'paid':
+          from(0.5, -0.4, -0.4, () => {
+            coin();
+            tone(1568, 1560, 0.22, 0.07, 'sine', 0.14);
+          });
+          break;
+        case 'walkout':
+          from(0.4, 0, 0.6, () => murmur(118, 27, 4, 0.22, 0.05));
+          break;
+        case 'fooled':
+        case 'withdrawn':
+          from(0, -0.1, 0.9, () => {
+            tone(88, 43, 0.9, event.type === 'fooled' ? 0.26 : 0.12, 'triangle');
+            air(0.7, 0.10, 460, 'bandpass', 0.08);
+          });
+          break;
+        case 'note':
+          // A finger squeaks over wet glass, on this side of it or on the other.
+          from(1, 0.1, event.lie ? -0.6 : 0.2, () => {
+            for (let index = 0; index < 7; index++) {
+              const pitch = 1050 + (index * 379) % 620;
+              tone(pitch, pitch * (index % 2 ? 1.24 : 0.82), 0.15, event.lie ? 0.030 : 0.045, 'triangle', 0.08 + index * 0.2);
+            }
+            if (event.lie) air(1.4, 0.06, 380, 'bandpass', 0.2);
+          });
+          break;
+        case 'fork':
+          for (let index = 0; index < 6; index++) tone(index % 2 ? 940 : 1180, 900, 0.03, 0.07, 'square', index * 0.36);
+          break;
+        case 'turn':
+          air(0.8, 0.13, 760);
+          break;
+        case 'edge':
+          onRoad(() => {
+            tone(196, 58, 1.1, 0.24, 'sawtooth');
+            tone(311, 173, 1, 0.09, 'triangle', 0.1);
+            air(1.1, 0.26, 1700, 'bandpass', 0.05);
+          });
+          break;
+        case 'crossed':
+          for (let index = 0; index < 9; index++) tone(66, 41, 0.14, 0.16, 'triangle', index * 0.31);
+          air(2.7, 0.07, 300, 'bandpass', 0, 1.8);
+          break;
+        case 'tail': {
+          // The same engine as this one, coming up from behind.
+          const length = TUNING.tailRise + 1.9;
+          from(0, 0, 1, () => {
+            tone(24, 41, length, 0.30, 'sawtooth', 0, length * 0.8);
+            tone(48, 80, length, 0.09, 'sawtooth', 0.2, length * 0.7);
+          });
+          break;
+        }
+        case 'tailNear':
+          from(0, 0, 0.6, () => {
+            for (const pitch of [370, 466]) tone(pitch, pitch * 0.97, 0.5, 0.085, 'sawtooth', 0, 0.34);
+          });
+          break;
+        case 'tailGone':
+          from(0, 0, 1, () => tone(40, 19, 1.3, 0.20, 'sawtooth'));
+          break;
         case 'ward':
           tone(2950, 1330, 0.20, 0.20, 'square');
           for (const [index, pitch] of [4300, 3650, 5100].entries()) tone(pitch, pitch * 0.7, 0.26, 0.09, 'sine', 0.05 + index * 0.06);
@@ -381,6 +448,7 @@ export function createAudio(muted) {
           impactAtStop = view.stopIndex;
           air(length, 0.62, 1500, 'bandpass', 0, hold);
           tone(131, 38, length, 0.40, 'sawtooth');
+          if (view.ending === 'bridge') air(2.6, 0.34, 240, 'lowpass', 0.1, 0.9);
           for (const pitch of [523, 557, 829]) tone(pitch, pitch * 0.91, length, 0.13, 'sawtooth', 0, hold);
           break;
         }
