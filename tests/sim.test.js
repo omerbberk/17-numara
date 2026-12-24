@@ -1,0 +1,144 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, TUNING } from '../src/sim.js';
+import { createStops } from '../src/stops.js';
+
+function play(seed, policy, dt = 0.05, startStop = 1) {
+  const game = createGame({ seed, startStop });
+  for (let time = 0; time < 170; time += dt) {
+    const state = game.state();
+    if (state.phase === 'result') return state;
+    policy(game, state);
+    game.events.length = 0;
+    game.step(dt);
+  }
+  assert.fail('Run timed out: ' + JSON.stringify(game.state()));
+}
+
+function safeDoor(game, state) {
+  if (state.doorOpen && !state.outside.some(actor => actor.kind !== 'hunter') &&
+      (state.stopKind !== 'kopru' || state.outside.length || !game.view().calm)) game.pressDoor();
+}
+
+function perfect(game, state) {
+  const imposter = state.aboard.find(rider => rider.kind !== 'human');
+  if (imposter && state.phase === 'road') game.tapSeat(imposter.seat);
+  safeDoor(game, state);
+}
+
+test('All possible humans get home with perfect play over 200 seeds', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const state = play(seed, perfect);
+    assert.equal(state.ending, 'home', 'seed ' + seed);
+    assert.equal(state.humansHome, state.humansPossible, 'seed ' + seed);
+    assert.equal(state.count, 0);
+  }
+});
+
+test('Closing every door immediately brings nobody home and keeps the driver alive', () => {
+  const state = play(77, game => game.pressDoor());
+  assert.equal(state.ending, 'home');
+  assert.equal(state.humansHome, 0);
+});
+
+test('Inaction leads to the first hunter at the cemetery', () => {
+  const state = play(3, () => {});
+  assert.equal(state.stopIndex, 1);
+  assert.equal(state.ending, 'door');
+});
+
+test('Safely handling the door while ignoring the mirror still loses', () => {
+  for (const seed of [1, 4, 13, 92]) assert.equal(play(seed, safeDoor).ending, 'mirror');
+});
+
+test('Dropping a human decrements the count and affects the final tally', () => {
+  let removed = false;
+  const state = play(123, (game, snapshot) => {
+    if (!removed && snapshot.aboard.length && snapshot.phase === 'road') {
+      assert(game.tapSeat(snapshot.aboard[0].seat));
+      assert.equal(game.state().count, snapshot.count - 1);
+      removed = true;
+    }
+    perfect(game, game.state());
+  });
+  assert(removed);
+  assert.equal(state.humansHome, state.humansPossible - 1);
+});
+
+test('An ejected imposter disappears and stops advancing despite another blink', () => {
+  const game = createGame({ seed: 123, startStop: 3 });
+  game.step(1 + TUNING.opening + TUNING.walkMax);
+  assert.equal(game.state().count, 2);
+  const rear = game.state().aboard.find(rider => rider.kind === 'absent');
+  assert(rear.seat >= 6);
+  assert(game.pressDoor());
+  game.step(TUNING.closing + TUNING.blinkEvery);
+  const moved = game.state().aboard.find(rider => rider.kind === 'absent');
+  assert(moved.seat >= 3 && moved.seat < 6);
+  game.step(TUNING.blinkLength + TUNING.handDelay);
+  assert(game.events.some(event => event.type === 'hand'));
+  assert(game.tapSeat(moved.seat));
+  assert.equal(game.state().count, 1);
+  game.step(TUNING.ejectLength + TUNING.blinkEvery);
+  assert.deepEqual(game.state().aboard.map(rider => rider.kind), ['human']);
+  assert.equal(game.state().ending, null);
+});
+
+test('The door control works only when fully open', () => {
+  const game = createGame({ seed: 123 });
+  assert(!game.pressDoor());
+  game.step(TUNING.roadEmpty + TUNING.approach + TUNING.opening - TUNING.fixedStep);
+  assert.equal(game.state().phase, 'opening');
+  assert(!game.pressDoor());
+  game.step(TUNING.fixedStep);
+  assert(game.pressDoor());
+  assert(!game.pressDoor());
+});
+
+test('Seed fixes the route, and the last two stops and bridge vary across seeds', () => {
+  const routes = Array.from({ length: 20 }, (_, seed) => {
+    const route = createStops(seed, TUNING);
+    assert.deepEqual(route, createStops(seed, TUNING));
+    return route;
+  });
+  assert.equal(new Set(routes.map(route => route[3].kind)).size, 2);
+  assert(routes.some(route => route.some(stop => stop.arrivals.some(actor => actor.art === 'alkarisi'))));
+});
+
+test('Hunter arrival margins match the first and later encounter timings', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    for (const [index, stop] of createStops(seed, TUNING).entries()) {
+      const hunter = stop.arrivals.find(actor => actor.kind === 'hunter');
+      const others = stop.arrivals.filter(actor => actor.kind !== 'hunter');
+      if (hunter && others.length) {
+        const margin = hunter.arrival - Math.max(...others.map(actor => actor.arrival));
+        assert(margin + 1e-9 >= (index === 1 ? 1.7 : 1.2));
+      }
+    }
+  }
+});
+
+test('A hunter reaches the threshold before a late door manages to shut', () => {
+  const game = createGame({ seed: 123, startStop: 2 });
+  const hunter = createStops(123, TUNING)[1].arrivals[1];
+  game.step(TUNING.approach + TUNING.opening + hunter.arrival - 0.24);
+  assert(game.pressDoor());
+  game.step(TUNING.closing);
+  assert.equal(game.state().ending, 'door');
+});
+
+test('16 ms and 200 ms steps yield the same outcomes with the same play', () => {
+  for (const seed of [0, 12, 123]) {
+    assert.deepEqual(play(seed, perfect, 0.016), play(seed, perfect, 0.2));
+    assert.deepEqual(play(seed, safeDoor, 0.016), play(seed, safeDoor, 0.2));
+  }
+});
+
+test('Elapsed simulation time is independent of how steps are partitioned', () => {
+  const small = createGame({ seed: 123 });
+  const large = createGame({ seed: 123 });
+  for (let i = 0; i < 375; i++) small.step(0.016);
+  for (let i = 0; i < 30; i++) large.step(0.2);
+  assert.deepEqual(small.state(), large.state());
+  assert.deepEqual(small.events, large.events);
+});
