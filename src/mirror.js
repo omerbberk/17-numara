@@ -260,7 +260,8 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         slot.sprite.position.x = lean * 0.04 + turn * 0.07;
         slot.sprite.position.y = slot.top + lean * 0.016;
         material.rotation = lean * 0.031 - turn * 0.16;
-        const { glow, hem } = slot.layout;
+        const { hem } = slot.layout;
+        const glow = slot.layout.glow * (rider.kind === 'reversed' ? 1.5 : 1);
         slot.hem.value.set(map.offset.y - 0.0001, map.offset.y + map.repeat.y * hem);
         material.color.setRGB(1.34 * dim * glow, 1.32 * dim * glow, 1.22 * dim * glow);
       }

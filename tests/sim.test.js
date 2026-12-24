@@ -35,10 +35,43 @@ test('All possible humans get home with perfect play over 200 seeds', () => {
   }
 });
 
-test('Closing every door immediately brings nobody home and keeps the driver alive', () => {
+test('Rushing every door brings home only the garage passenger, who always gets to board', () => {
   const state = play(77, game => game.pressDoor());
   assert.equal(state.ending, 'home');
-  assert.equal(state.humansHome, 0);
+  assert.equal(state.humansHome, 1);
+});
+
+test('The garage door refuses to close on the first passenger and says why', () => {
+  const game = createGame({ seed: 123 });
+  game.step(TUNING.roadEmpty + TUNING.approach + TUNING.opening);
+  assert(game.view().coming);
+  assert(!game.pressDoor());
+  assert(game.events.some(event => event.type === 'wait'));
+  while (game.view().coming) game.step(TUNING.fixedStep);
+  assert.equal(game.state().count, 1);
+  assert(game.pressDoor());
+});
+
+test('Closing early leaves distant figures on the pavement instead of on the glass', () => {
+  const game = createGame({ seed: 123, startStop: 2 });
+  game.step(TUNING.approach + TUNING.opening + 0.3);
+  assert(game.pressDoor());
+  assert(game.events.some(event => event.type === 'left' && event.left === 1));
+  game.step(TUNING.closing);
+  assert.equal(game.view().windowHunter, null);
+  assert.equal(game.view().glassHit, -1);
+  assert(game.view().outside.every(actor => !actor.near && actor.distance > 0.5));
+  assert(!game.events.some(event => event.type === 'window'));
+});
+
+test('Riders are in sight while the door is still opening', () => {
+  for (const startStop of [2, 3]) {
+    const game = createGame({ seed: 123, startStop });
+    game.step(TUNING.approach + TUNING.opening / 2);
+    assert.equal(game.view().phase, 'opening');
+    assert(game.view().outside.some(actor => actor.kind === 'human'));
+    assert(!game.view().outside.some(actor => actor.kind === 'hunter'));
+  }
 });
 
 test('Inaction leads to the first hunter at the cemetery', () => {
@@ -85,9 +118,9 @@ test('An ejected imposter disappears and stops advancing despite another blink',
 });
 
 test('The door control works only when fully open', () => {
-  const game = createGame({ seed: 123 });
+  const game = createGame({ seed: 123, startStop: 2 });
   assert(!game.pressDoor());
-  game.step(TUNING.roadEmpty + TUNING.approach + TUNING.opening - TUNING.fixedStep);
+  game.step(TUNING.approach + TUNING.opening - TUNING.fixedStep);
   assert.equal(game.state().phase, 'opening');
   assert(!game.pressDoor());
   game.step(TUNING.fixedStep);
@@ -112,19 +145,29 @@ test('Hunter arrival margins match the first and later encounter timings', () =>
       const others = stop.arrivals.filter(actor => actor.kind !== 'hunter');
       if (hunter && others.length) {
         const margin = hunter.arrival - Math.max(...others.map(actor => actor.arrival));
-        assert(margin + 1e-9 >= (index === 1 ? 1.7 : 1.2));
+        assert(margin + 1e-9 >= (index === 1 ? 2.2 : 1.7));
       }
     }
   }
 });
 
-test('A hunter reaches the threshold before a late door manages to shut', () => {
+test('Nobody on the route is the same person twice', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const people = createStops(seed, TUNING).flatMap(stop =>
+      stop.arrivals.filter(actor => actor.kind === 'human').map(actor => actor.art));
+    assert.equal(new Set(people).size, people.length, 'seed ' + seed);
+  }
+});
+
+test('Pressing the door just before a hunter arrives saves the driver', () => {
   const game = createGame({ seed: 123, startStop: 2 });
   const hunter = createStops(123, TUNING)[1].arrivals[1];
-  game.step(TUNING.approach + TUNING.opening + hunter.arrival - 0.24);
+  game.step(TUNING.approach + TUNING.opening + hunter.arrival - 0.05);
   assert(game.pressDoor());
   game.step(TUNING.closing);
-  assert.equal(game.state().ending, 'door');
+  assert.equal(game.state().ending, null);
+  assert.equal(game.state().phase, 'road');
+  assert.equal(game.view().windowHunter, 'gulyabani');
 });
 
 test('16 ms and 200 ms steps yield the same outcomes with the same play', () => {
@@ -143,7 +186,7 @@ test('Elapsed simulation time is independent of how steps are partitioned', () =
   assert.deepEqual(small.events, large.events);
 });
 
-test('The old seat still ejects the moved imposter for 300 ms', () => {
+test('The old seat still ejects the moved imposter during the grace period', () => {
   const game = createGame({ seed: 123, startStop: 3 });
   game.step(TUNING.approach + TUNING.opening + TUNING.walkMax);
   const original = game.state().aboard.find(rider => rider.kind === 'absent').seat;
@@ -165,7 +208,7 @@ test('The previous seat no longer targets the imposter after the grace period', 
   assert(game.state().aboard.some(rider => rider.kind === 'absent'));
 });
 
-test('The 300 ms grace protects the human swapped into the old seat', () => {
+test('The grace period protects the human swapped into the old seat', () => {
   const game = createGame({ seed: 123 });
   for (let tick = 0; tick < 8000; tick++) {
     const state = game.state();

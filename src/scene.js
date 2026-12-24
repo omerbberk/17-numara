@@ -327,10 +327,10 @@ export function createScene(canvas, mirrorFrame, art) {
     const palm = view.omen === 'palm' ? Math.sin(Math.PI * view.omenTime / TUNING.omenLength) : 0;
     windshield.position.copy(frame.threshold)
       .addScaledVector(frame.out, model && !portrait ? -0.42 : -0.08)
-      .addScaledVector(frame.side, portrait ? -0.34 : -0.80);
-    windshield.position.y += 1.17;
+      .addScaledVector(frame.side, portrait ? -0.34 : -1.02);
+    windshield.position.y += portrait ? 1.17 : 1.0;
     windshield.rotation.y = model && portrait ? Math.PI / 2 : 0;
-    windshield.scale.set(0.62, 0.64, 1);
+    windshield.scale.set(portrait ? 0.46 : 0.34, portrait ? 0.48 : 0.36, 1);
     windMaterial.opacity = (wetPrint ? 0.54 : 0.19) * palm;
     windshield.visible = palm > 0;
   }

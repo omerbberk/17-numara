@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { seededRandom } from './stops.js';
-import { stopCrop } from './framing.js';
+import { stopCrop, stopMotion } from './framing.js';
 
 const vertex = `
 varying vec2 vUv;
@@ -48,7 +48,8 @@ export function createLook(renderer) {
         float beyond = length(max(abs(art - 0.5) - 0.5, 0.0));
         painted *= mix(1.0, mix(0.16, 0.55, dawn), smoothstep(0.0, 0.55, beyond));
 
-        float drift = vUv.x * 4.5 + travel * 2.9;
+        // Roadside shapes run the same way as the lamps, toward the rear.
+        float drift = vUv.x * 4.5 - travel * 2.9;
         float cell = floor(drift);
         float jitter = hash(vec2(cell, 4.0));
         float localX = fract(drift);
@@ -135,16 +136,13 @@ export function createLook(renderer) {
       uniforms.anchor.value.copy(anchor);
       uniforms.aperture.value.copy(aperture);
       uniforms.crop.value.fromArray(stopCrop(view.stopKind));
-      if (view.phase === 'approach') {
-        const t = THREE.MathUtils.smoothstep(view.seconds, 0, 0.92);
-        uniforms.crop.value.x = THREE.MathUtils.lerp(0.50, uniforms.crop.value.x, t);
-      }
+      const { reveal, shift } = stopMotion(view);
+      uniforms.crop.value.x += shift;
       uniforms.aspect.value = aspect;
       uniforms.travel.value = travel;
       uniforms.lamp.value = lamp;
       uniforms.time.value = view.time;
-      uniforms.reveal.value = view.phase === 'road' ? 0 : view.phase === 'approach' ?
-        THREE.MathUtils.smoothstep(view.seconds, 0, 0.95) : 1;
+      uniforms.reveal.value = reveal;
       uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;
       renderer.setRenderTarget(frame);
       renderer.clear();

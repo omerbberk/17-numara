@@ -49,6 +49,8 @@ export function createUI(art, signal, actions) {
   let lastRoute;
   let captionKey;
   let captionUntil = 0;
+  let followUp = 0;
+  const mirrorHints = ['hand', 'factory', 'coast', 'human'];
   let failure;
   let resultKey;
   let seatButtons = [];
@@ -104,7 +106,7 @@ export function createUI(art, signal, actions) {
     resultKey = key;
     resultFace.hidden = !view.face;
     if (view.face) resultFace.src = art.imageSource(view.face);
-    setText(byId('end-title'), copy[view.ending === 'home' ? 'homeEnd' :
+    setText(byId('end-title'), copy[view.ending === 'home' ? view.humansHome ? 'homeEnd' : 'emptyEnd' :
       view.ending === 'door' ? 'doorEnd' : 'mirrorEnd']);
     setText(byId('tally'), copy.tally(view.humansHome, view.humansPossible));
     const entries = view.losses.flatMap((number, index) => {
@@ -136,12 +138,18 @@ export function createUI(art, signal, actions) {
       setText(stopName, copy[view.stopKind]);
     }
     setText(count, String(view.count).padStart(2, '0'));
-    setText(status, view.canClose ? copy.doorHelp : view.braking ? copy.braking : copy[view.phase] ?? '');
+    setText(status, view.canClose ? view.coming ? copy.coming : view.calm ? copy.nobody : copy.doorHelp : view.braking ? copy.braking : copy[view.phase] ?? '');
     door.disabled = !view.canClose;
+    door.toggleAttribute('data-waiting', view.coming || view.calm);
     door.toggleAttribute('data-pressed', view.phase === 'closing' && view.seconds < 0.16);
+    if (followUp && view.time >= followUp) {
+      followUp = 0;
+      if (view.board.some(rider => rider?.kind === 'absent')) showCaption('factory', view);
+    }
     const captionActive = Boolean(captionKey && view.time < captionUntil);
     caption.hidden = !captionActive;
     if (captionActive) setText(caption, copy[captionKey]);
+    mirror.toggleAttribute('data-alert', captionActive && ['factory', 'coast'].includes(captionKey));
     const handVisible = view.hand >= 0 && screen === 'play';
     if (handVisible && hand.hidden) hand.src = art.imageSource('el-para');
     hand.hidden = !handVisible;
@@ -153,21 +161,31 @@ export function createUI(art, signal, actions) {
     }
   }
 
+  function showCaption(key, view) {
+    captionKey = key;
+    captionUntil = view.time + (key === 'first' ? TUNING.garageGrace : TUNING.captionLength);
+    // Hints about the seats sit right under the mirror, where the answer is.
+    const area = caption.parentElement;
+    area.toggleAttribute('data-mirror', mirrorHints.includes(key));
+    area.style.setProperty('--mirror-bottom', mirror.getBoundingClientRect().bottom + 'px');
+  }
+
   function handle(event, view) {
     let key;
     if (event.type === 'open') {
       if (event.stopKind === 'garaj') key = 'first';
       if (event.stopKind === 'mezarlik') key = 'grave';
+      if (event.stopKind === 'kopru') key = 'bridge';
     }
     if (event.type === 'board' && view.stopKind === 'garaj') key = 'firstBoarded';
+    if (event.type === 'wait') key = 'wait';
+    if (event.type === 'left') key = 'left';
     if (event.type === 'hand') key = 'hand';
     if (event.type === 'blink' && view.board.some(rider => rider?.kind === 'reversed')) key = 'coast';
     if (event.type === 'eject' && event.kind === 'human') key = 'human';
     if (event.type === 'blink' && view.board.some(rider => rider?.kind === 'absent') && view.seconds > TUNING.blinkEvery + 0.5) key = 'factory';
-    if (key) {
-      captionKey = key;
-      captionUntil = view.time + TUNING.captionLength;
-    }
+    if (event.type === 'hand') followUp = view.time + 0.9;
+    if (key) showCaption(key, view);
   }
 
   function on(element, name, listener) {
@@ -252,6 +270,7 @@ export function createUI(art, signal, actions) {
     begin(view) {
       warmFaces();
       captionKey = undefined;
+      followUp = 0;
       lastRoute = null;
       resultKey = null;
       shareUrl.hidden = true;

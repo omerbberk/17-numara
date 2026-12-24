@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS, seededRandom } from './stops.js';
 import { TUNING } from './sim.js';
-import { bendWalk, createWalk, headRoom, WALK_LENGTH } from './framing.js';
+import { bendWalk, createWalk, headRoom, stopMotion, WALK_LENGTH } from './framing.js';
 
 const palette = {
   kadin: ['#826b60', '#564039', '#c1a58a'],
@@ -390,25 +390,34 @@ export function createActors(scene, art) {
   return {
     update(view, base, camera, minTop, lamp, reduced, stop, aperture) {
       let index = 0;
-      const walk = view.phase === 'road' ? null : createWalk(camera, base, stop, aperture);
+      const { reveal, shift } = stopMotion(view);
+      const painted = createWalk(camera, base, stop, aperture, shift);
+      const walk = view.phase === 'road' ? null : painted;
+      // Figures met on the road stand on the same low ground, never on the horizon.
+      const roadside = createWalk(camera, base, stop, aperture);
       for (const actor of view.outside) {
         if (actor.kind === 'hunter' && view.glassHit >= 0) continue;
         const time = view.time + actor.index * 0.14;
         const stalk = pose(actor, time);
-        const atWindow = view.phase === 'closing' || view.phase === 'road';
-        const depart = view.phase === 'road' ? Math.max(0, view.seconds - 0.9) * 5.5 : 0;
-        const intercept = view.phase === 'road' ? 1 : atWindow ?
-          Math.min(1, view.seconds / TUNING.windowHit) ** 4 : 0;
+        const shut = view.phase === 'closing' || view.phase === 'road';
+        const atWindow = shut && actor.near;
+        // Riders left out of reach stay on the pavement and slip away with the stop.
+        if (view.phase === 'road' && !actor.near && reveal <= 0) continue;
+        const depart = view.phase === 'road' && atWindow ? Math.max(0, view.seconds - 0.9) * 5.5 : 0;
+        const intercept = !atWindow ? 0 : view.phase === 'road' ? 1 :
+          Math.min(1, view.seconds / TUNING.windowHit) ** 4;
         const lane = (actor.index % 3 - 1) * 0.47 + Math.floor(actor.index / 3) * 0.19;
         const distance = stalk.distance * (1 - intercept);
         const hunter = actor.kind === 'hunter';
-        const light = (hunter ? 0.72 : 0.93) * (0.32 + 0.85 * (1 - distance));
+        const light = hunter ? 0.72 * (0.32 + 0.85 * (1 - distance)) : 0.93 * (0.56 + 0.61 * (1 - distance));
+        const arrive = hunter ? Math.min(1, (1 - distance) * 4) : view.phase === 'opening' ? view.door : 1;
         show(slots[index++], actor, {
           x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
           depth: 0.16 + distance * WALK_LENGTH + depart - actor.entry * 0.11,
-          base, time, light, opacity: Math.min(1, (1 - distance) * 4) * Math.max(0, 1 - depart * 0.18),
-          frame: stalk.frame, bob: reduced ? 0 : 0.039, walking: stalk.mobile && !atWindow
-        }, camera, minTop, walk);
+          base, time, light, opacity: arrive * (atWindow ? Math.max(0, 1 - depart * 0.18) : reveal),
+          frame: view.phase === 'open' || hunter ? stalk.frame : 0,
+          bob: reduced ? 0 : 0.039, walking: stalk.mobile && view.phase === 'open'
+        }, camera, minTop, atWindow ? walk : painted);
       }
       for (const rider of view.ejections) {
         if (rider.age > TUNING.ejectionVisible || index === slots.length) continue;
@@ -416,7 +425,7 @@ export function createActors(scene, art) {
           x: 0.10 + rider.age * 0.75, depth: 0.32 + rider.age * 3.0,
           base, time: view.time, light: rider.kind === 'human' ? 0.82 : 0.36,
           opacity: 1 - rider.age / TUNING.ejectionVisible, frame: 0, bob: 0, walking: false
-        }, camera, minTop, walk);
+        }, camera, minTop, roadside);
       }
       for (const rider of view.departures) {
         if (index === slots.length) break;
@@ -440,7 +449,7 @@ export function createActors(scene, art) {
           x: secondLamp ? 0.21 : -0.52, depth: secondLamp ? 2.05 : 4.8,
           base, time: view.time, light: 0.72 + 0.64 * lamp, opacity: pulse * 0.94,
           frame: 0, bob: 0, walking: false
-        }, camera, minTop, walk);
+        }, camera, minTop, roadside);
       }
       for (; index < slots.length; index++) {
         const { person, shade, reflection } = slots[index];

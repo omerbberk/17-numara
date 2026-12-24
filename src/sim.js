@@ -4,11 +4,11 @@ import { createStops, seededRandom } from './stops.js';
 export const TUNING = Object.freeze({
   fixedStep: 0.01, roadEmpty: 4, roadFull: 6.5, roadFinal: 7.05,
   approach: 1, opening: 0.7, closing: 0.55, walkMin: 3, walkMax: 3.6,
-  entrySlide: 0.28, hunterFirst: 1.7, hunterLater: 1.2,
-  runFirst: 2.8, runSecond: 3.12, runLast: 3.45, bridgeWait: 5, bridgeWalk: 4.6,
+  entrySlide: 0.28, hunterFirst: 2.2, hunterLater: 1.7,
+  runFirst: 2.8, runSecond: 3.12, runLast: 3.45, bridgeWait: 2.4, bridgeWalk: 4.6, hunterReach: 0.45, humanReach: 0.3,
   garageGrace: 7, blinkEvery: 2.2, blinkLength: 0.25, ejectLength: 0.48,
-  ejectDark: 0.24, handDelay: 0.08, handLength: 2.65, captionLength: 2.85,
-  mirrorGrace: 0.3, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15, dawnWalk: 2.7, dawnGlance: 1.25, dawnGlanceEnd: 1.93,
+  ejectDark: 0.24, handDelay: 0.08, handLength: 2.65, captionLength: 3.6,
+  mirrorGrace: 0.75, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15, dawnWalk: 2.7, dawnGlance: 1.25, dawnGlanceEnd: 1.93,
   windowRide: 1, windowFade: 0.48,
   quietLead: 1.45, omenStart: 1.1, omenLength: 2.35, stalkFps: 8,
   footstepEvery: 0.46, windowHit: 0.35, windowRelease: 2.1, ejectionVisible: 2, cameraShake: 0.28
@@ -98,13 +98,24 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
 
   function pressDoor() {
     if (phase !== 'open' || tick < holdUntil) return false;
+    // The first passenger teaches the door, so the garage waits for them to board.
+    if (stopIndex === 0 && platform.some(actor => actor.kind === 'human' && actor.status === 'waiting')) {
+      emit('wait');
+      return false;
+    }
+    let left = 0;
     for (const actor of platform) {
       if (actor.status === 'waiting') {
         actor.closedDistance = distance(actor);
-        if (actor.kind === 'human') recordLoss(stopIndex);
+        actor.near = actor.closedDistance <= (actor.kind === 'hunter' ? TUNING.hunterReach : TUNING.humanReach);
+        if (actor.kind === 'human') {
+          recordLoss(stopIndex);
+          left++;
+        }
       }
     }
     switchTo('closing');
+    if (left) emit('left', { left });
     return true;
   }
 
@@ -213,16 +224,9 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
         break;
       case 'closing':
         if (elapsed >= roundTick(TUNING.windowHit) && elapsed - 1 < roundTick(TUNING.windowHit) &&
-            platform.some(actor => actor.status === 'waiting')) emit('window');
-        if (elapsed >= roundTick(TUNING.closing)) {
-          beginRoad();
-          break;
-        }
-        {
-          const hunter = platform.find(actor => actor.kind === 'hunter' &&
-            actor.status === 'waiting' && distance(actor) <= 0);
-          if (hunter) fail('door', 'yuz-' + hunter.art);
-        }
+            platform.some(actor => actor.status === 'waiting' && actor.near)) emit('window');
+        // Pressing before the creature arrives always counts; it hits the glass instead.
+        if (elapsed >= roundTick(TUNING.closing)) beginRoad();
         break;
       case 'dawn':
         if (elapsed >= nextUnload) {
@@ -285,19 +289,22 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       seconds + nextBlink < roadDuration + 0.001 && nextBlink <= TUNING.quietLead;
     const omenTime = seconds - TUNING.omenStart;
     const omen = phase === 'road' && omenTime >= 0 && omenTime < TUNING.omenLength ? omens[roadLeg()] : null;
+    const waiting = platform.filter(actor => actor.status === 'waiting' && actor.kind !== 'hunter');
     const calm = phase === 'open' && route[stopIndex].kind === 'kopru' && seconds < TUNING.bridgeWait;
     return {
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count, board, losses,
       humansPossible, humansHome, ending, face, calm, seconds, omen, omenTime,
+      leaving: phase === 'road' && !initialRoad,
+      coming: phase === 'open' && waiting.some(actor => elapsed >= actor.delayTick),
       hush: roadDanger || hunterEta <= TUNING.quietLead || phase === 'strike' ||
-        phase === 'closing' && platform.some(actor => actor.closedDistance !== undefined),
+        phase === 'closing' && platform.some(actor => actor.near),
       danger: 1 - Math.min(1, hunterEta / 3.5),
       heartbeat: board.slice(3, 6).some(rider => rider && rider.kind !== 'human'),
-      glassHit: platform.some(actor => actor.closedDistance !== undefined) ?
+      glassHit: platform.some(actor => actor.near) ?
         phase === 'closing' ? seconds - TUNING.windowHit :
           phase === 'road' ? seconds + TUNING.closing - TUNING.windowHit : -1 : -1,
       time: tick * TUNING.fixedStep,
-      windowHunter: hunter?.closedDistance !== undefined ? hunter.art : null,
+      windowHunter: hunter?.near ? hunter.art : null,
       door: phase === 'opening' || phase === 'dawn' ? clamp(seconds / TUNING.opening) : phase === 'open' ? 1 :
         phase === 'closing' ? 1 - clamp(seconds / TUNING.closing) : 0,
       canClose: phase === 'open' && tick >= holdUntil,
@@ -308,10 +315,12 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
         ? (tick - handAt) * TUNING.fixedStep : -1,
       outside: platform.filter(actor => actor.status === 'waiting' &&
         ((phase === 'open' && elapsed >= actor.delayTick) ||
+         (phase === 'opening' && actor.kind !== 'hunter' && actor.delayTick === 0) ||
          ((phase === 'closing' || phase === 'road' && seconds < TUNING.windowRelease) &&
           actor.closedDistance !== undefined)))
         .map(actor => ({
-          kind: actor.kind, art: actor.art, index: actor.index, distance: clamp(distance(actor)),
+          kind: actor.kind, art: actor.art, index: actor.index, near: Boolean(actor.near),
+          distance: clamp(distance(actor)),
           entry: phase === 'open' ? clamp(1 - (actor.arrivalTick - elapsed) * TUNING.fixedStep / TUNING.entrySlide) : 0
         })),
       departures: phase === 'dawn' ? departures.flatMap(rider => {

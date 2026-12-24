@@ -62,6 +62,20 @@ export function platePoint(stop, x, y, aperture) {
   return [aperture.x + (x - u) / width * aperture.z, aperture.y + (1 - y - v) / height * aperture.w];
 }
 
+// The painted stop slides toward the rear as the minibus pulls in and drives away.
+export function stopMotion(view) {
+  const { phase, seconds } = view;
+  if (phase === 'approach') {
+    return { reveal: MathUtils.smoothstep(seconds, 0, 0.95), shift: 0.45 * (1 - MathUtils.smoothstep(seconds, 0, 0.92)) };
+  }
+  if (phase === 'road') {
+    if (!view.leaving) return { reveal: 0, shift: 0 };
+    const pull = MathUtils.clamp(seconds / 0.95, 0, 1);
+    return { reveal: 1 - MathUtils.smoothstep(seconds, 0.15, 0.95), shift: -0.55 * pull * pull };
+  }
+  return { reveal: 1, shift: 0 };
+}
+
 function footing(camera, frame, depth) {
   projection.copy(frame.threshold).addScaledVector(frame.out, depth);
   projection.y -= 0.16;
@@ -71,7 +85,7 @@ function footing(camera, frame, depth) {
 }
 
 // Bends the straight walk so its far end stands on the painted ground.
-export function createWalk(camera, frame, stop, aperture) {
+export function createWalk(camera, frame, stop, aperture, shift = 0) {
   const { foot, horizon } = stopGround[stop] ?? stopGround.garaj;
   const [x, y] = platePoint(stop, foot[0], foot[1], aperture);
   const [, skyline] = platePoint(stop, foot[0], horizon, aperture);
@@ -80,6 +94,7 @@ export function createWalk(camera, frame, stop, aperture) {
   const lens = 1.76 * camera.projectionMatrix.elements[5];
   return {
     near: 1 / near.distance, far: 1 / far.distance, lens,
+    slide: -shift / stopCrop(stop)[2] * aperture.z * 2,
     shiftX: x * 2 - 1 - far.x, shiftY: y * 2 - 1 - far.y,
     grow: (skyline - y) * 2 * heightAboveEye - lens / far.distance
   };
@@ -87,7 +102,7 @@ export function createWalk(camera, frame, stop, aperture) {
 
 export function bendWalk(walk, distance, screen) {
   const bend = MathUtils.clamp((walk.near - 1 / distance) / (walk.near - walk.far), 0, 1.1);
-  screen.x += walk.shiftX * bend;
+  screen.x += walk.shiftX * bend + walk.slide;
   screen.y += walk.shiftY * bend;
   return Math.max(0.1, 1 + walk.grow * bend * distance / walk.lens);
 }

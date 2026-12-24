@@ -16,12 +16,16 @@ export function seededRandom(seed) {
 export function createStops(seed, tuning) {
   const random = seededRandom(seed);
   const pick = items => items[Math.floor(random() * items.length)];
-  const human = (arrival = tuning.walkMin + random() * (tuning.walkMax - tuning.walkMin), art = pick(WALKERS)) =>
+  // Everyone aboard is a different person; the old man is saved for the underpass.
+  const crowd = WALKERS.filter(art => art !== 'yasli');
+  const nextPerson = () => crowd.length ? crowd.splice(Math.floor(random() * crowd.length), 1)[0] : 'yasli';
+  const human = (arrival = tuning.walkMin + random() * (tuning.walkMax - tuning.walkMin), art = nextPerson()) =>
     ({ kind: 'human', art, arrival, delay: 0 });
   const hunter = (art, arrival) => ({ kind: 'hunter', art, arrival, delay: 0 });
+  const garageHuman = human();
   const graveHuman = human();
   const factoryHuman = human(tuning.walkMin);
-  const absent = { ...human(tuning.walkMax), kind: 'absent' };
+  const absent = { ...human(tuning.walkMax, pick(WALKERS.filter(art => art !== factoryHuman.art))), kind: 'absent' };
   const bridge = {
     kind: 'kopru',
     arrivals: [{
@@ -45,7 +49,7 @@ export function createStops(seed, tuning) {
   const lastStops = random() < 0.5 ? [bridge, coast] : [coast, bridge];
 
   return [
-    { kind: 'garaj', arrivals: [human()] },
+    { kind: 'garaj', arrivals: [garageHuman] },
     { kind: 'mezarlik', arrivals: [graveHuman, hunter('gulyabani', graveHuman.arrival + tuning.hunterFirst)] },
     { kind: 'fabrika', arrivals: [factoryHuman, absent] },
     ...lastStops
