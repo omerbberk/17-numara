@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS, seededRandom } from './stops.js';
 import { TUNING } from './sim.js';
-import { headRoom } from './framing.js';
+import { bendWalk, createWalk, headRoom, WALK_LENGTH } from './framing.js';
 
 const palette = {
   kadin: ['#826b60', '#564039', '#c1a58a'],
@@ -343,15 +343,20 @@ export function createActors(scene, art) {
     return { frame: actor.art === 'alkarisi' ? 0 : uneven % 2, distance: Math.min(1, distance), mobile: false };
   }
 
-  function show(slot, actor, placement, camera, minTop) {
+  function show(slot, actor, placement, camera, minTop, walk) {
     const { x, depth, base, time, light, opacity, frame, bob, walking, artName = actor.art } = placement;
     ground.copy(base.threshold).addScaledVector(base.side, x).addScaledVector(base.out, depth);
     ground.y -= 0.16;
     projected.copy(ground).project(camera);
     eye.copy(ground).applyMatrix4(camera.matrixWorldInverse);
+    let scale = 1;
+    if (walk) {
+      scale = bendWalk(walk, -eye.z, projected);
+      ground.copy(projected).unproject(camera);
+    }
     const capacity = headRoom(camera, -eye.z, projected.y, minTop);
     const normalHeight = actor.art === 'gulyabani' ? 2.34 : actor.art === 'karakoncolos' ? 1.25 : 1.76;
-    const height = Math.min(normalHeight, capacity);
+    const height = Math.min(normalHeight * scale, capacity);
     if (height < 0.05) {
       slot.person.visible = slot.shade.visible = slot.reflection.visible = false;
       return;
@@ -383,8 +388,9 @@ export function createActors(scene, art) {
   }
 
   return {
-    update(view, base, camera, minTop, lamp, reduced) {
+    update(view, base, camera, minTop, lamp, reduced, stop, aperture) {
       let index = 0;
+      const walk = view.phase === 'road' ? null : createWalk(camera, base, stop, aperture);
       for (const actor of view.outside) {
         if (actor.kind === 'hunter' && view.glassHit >= 0) continue;
         const time = view.time + actor.index * 0.14;
@@ -399,10 +405,10 @@ export function createActors(scene, art) {
         const light = (hunter ? 0.72 : 0.93) * (0.32 + 0.85 * (1 - distance));
         show(slots[index++], actor, {
           x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
-          depth: 0.16 + distance * 8.7 + depart - actor.entry * 0.11,
+          depth: 0.16 + distance * WALK_LENGTH + depart - actor.entry * 0.11,
           base, time, light, opacity: Math.min(1, (1 - distance) * 4) * Math.max(0, 1 - depart * 0.18),
           frame: stalk.frame, bob: reduced ? 0 : 0.039, walking: stalk.mobile && !atWindow
-        }, camera, minTop);
+        }, camera, minTop, walk);
       }
       for (const rider of view.ejections) {
         if (rider.age > TUNING.ejectionVisible || index === slots.length) continue;
@@ -410,7 +416,7 @@ export function createActors(scene, art) {
           x: 0.10 + rider.age * 0.75, depth: 0.32 + rider.age * 3.0,
           base, time: view.time, light: rider.kind === 'human' ? 0.82 : 0.36,
           opacity: 1 - rider.age / TUNING.ejectionVisible, frame: 0, bob: 0, walking: false
-        }, camera, minTop);
+        }, camera, minTop, walk);
       }
       for (const rider of view.departures) {
         if (index === slots.length) break;
@@ -425,7 +431,7 @@ export function createActors(scene, art) {
           opacity: 1 - THREE.MathUtils.smoothstep(rider.age, TUNING.dawnWalk - 0.5, TUNING.dawnWalk),
           frame: rider.glancing ? 0 : Math.floor(elapsed * 4.5) % 2,
           bob: reduced || rider.glancing ? 0 : 0.035, walking: !rider.glancing, artName
-        }, camera, minTop);
+        }, camera, minTop, walk);
       }
       if (view.omen === 'figure' && index < slots.length) {
         const secondLamp = view.omenTime > 1.17;
@@ -434,7 +440,7 @@ export function createActors(scene, art) {
           x: secondLamp ? 0.21 : -0.52, depth: secondLamp ? 2.05 : 4.8,
           base, time: view.time, light: 0.72 + 0.64 * lamp, opacity: pulse * 0.94,
           frame: 0, bob: 0, walking: false
-        }, camera, minTop);
+        }, camera, minTop, walk);
       }
       for (; index < slots.length; index++) {
         const { person, shade, reflection } = slots[index];

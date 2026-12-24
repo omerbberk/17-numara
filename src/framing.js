@@ -40,8 +40,56 @@ const stopCrops = {
   son: [0.38, 0.53, 0.65, 0.82]
 };
 
+// Farthest painted footing and horizon of each plate, measured from the top left.
+const stopGround = {
+  garaj: { foot: [0.24, 0.66], horizon: 0.50 },
+  mezarlik: { foot: [0.41, 0.63], horizon: 0.48 },
+  fabrika: { foot: [0.78, 0.68], horizon: 0.52 },
+  kopru: { foot: [0.44, 0.655], horizon: 0.54 },
+  sahil: { foot: [0.47, 0.62], horizon: 0.48 },
+  son: { foot: [0.55, 0.61], horizon: 0.48 }
+};
+const heightAboveEye = 1.17;
+const walkNear = 0.16;
+export const WALK_LENGTH = 8.7;
+
 export function stopCrop(stop) {
   return stopCrops[stop] ?? stopCrops.garaj;
+}
+
+export function platePoint(stop, x, y, aperture) {
+  const [u, v, width, height] = stopCrop(stop);
+  return [aperture.x + (x - u) / width * aperture.z, aperture.y + (1 - y - v) / height * aperture.w];
+}
+
+function footing(camera, frame, depth) {
+  projection.copy(frame.threshold).addScaledVector(frame.out, depth);
+  projection.y -= 0.16;
+  const distance = -aim.copy(projection).applyMatrix4(camera.matrixWorldInverse).z;
+  projection.project(camera);
+  return { distance, x: projection.x, y: projection.y };
+}
+
+// Bends the straight walk so its far end stands on the painted ground.
+export function createWalk(camera, frame, stop, aperture) {
+  const { foot, horizon } = stopGround[stop] ?? stopGround.garaj;
+  const [x, y] = platePoint(stop, foot[0], foot[1], aperture);
+  const [, skyline] = platePoint(stop, foot[0], horizon, aperture);
+  const near = footing(camera, frame, walkNear);
+  const far = footing(camera, frame, walkNear + WALK_LENGTH);
+  const lens = 1.76 * camera.projectionMatrix.elements[5];
+  return {
+    near: 1 / near.distance, far: 1 / far.distance, lens,
+    shiftX: x * 2 - 1 - far.x, shiftY: y * 2 - 1 - far.y,
+    grow: (skyline - y) * 2 * heightAboveEye - lens / far.distance
+  };
+}
+
+export function bendWalk(walk, distance, screen) {
+  const bend = MathUtils.clamp((walk.near - 1 / distance) / (walk.near - walk.far), 0, 1.1);
+  screen.x += walk.shiftX * bend;
+  screen.y += walk.shiftY * bend;
+  return Math.max(0.1, 1 + walk.grow * bend * distance / walk.lens);
 }
 
 export function doorAperture(camera, frame, out, clearTop = 1) {

@@ -149,8 +149,15 @@ export function createScene(canvas, mirrorFrame, art) {
   });
   const windMaterial = residueMaterial.clone();
   const contactMaterial = new THREE.MeshBasicMaterial({
-    transparent: true, alphaTest: 0.055, depthWrite: false, side: THREE.DoubleSide
+    transparent: true, depthWrite: false, side: THREE.DoubleSide
   });
+  // Dissolve the lower edge of the portrait before the door panel can reveal it.
+  contactMaterial.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      diffuseColor.a *= smoothstep(0.05, 0.27, vMapUv.y);
+    `);
+  };
   const contact = new THREE.Mesh(glassGeometry, contactMaterial);
   contact.renderOrder = -1;
   contact.visible = false;
@@ -291,9 +298,9 @@ export function createScene(canvas, mirrorFrame, art) {
         Math.sin(view.time * 25) * 0.018 * Math.exp(-view.glassHit * 3.9) : 0;
       contact.position.copy(frame.threshold).addScaledVector(frame.out, 0.088 + pullingAway * 1.6)
         .addScaledVector(frame.side, (model ? 0.245 : 0.40) + shudder + pullingAway * 0.44);
-      contact.position.y += (model ? 1.16 : 1.49) - pullingAway * 0.12;
+      contact.position.y += (model ? 1.10 : 1.43) - pullingAway * 0.20;
       contact.rotation.y = model ? -Math.PI / 2 : 0;
-      contact.scale.set(model ? 0.86 : 1.24, model ? 0.91 : 1.23, 1);
+      contact.scale.set(model ? 1.02 : 1.36, model ? 1.05 : 1.36, 1);
       contactMaterial.opacity = (1 - pullingAway) * (1 - pullingAway);
       const light = (view.dark ? 0.64 : 1.30 + 0.20 * sweep) * (1 - pullingAway * 0.76);
       contactMaterial.color.setRGB(light, light * 0.99, light * 0.88);
@@ -377,7 +384,7 @@ export function createScene(canvas, mirrorFrame, art) {
     positionCamera(view);
     updateRain(view, driving, sweep);
     updateGlass(view, sweep);
-    actors.update(view, frame, camera, portrait ? mirrorBottom + 0.016 : 0.025, sweep, motion.matches);
+    actors.update(view, frame, camera, portrait ? mirrorBottom + 0.016 : 0.025, sweep, motion.matches, stop, aperture);
 
     look.begin(backdrops.get(stop), view, anchor, aperture, roadOffset, lamp, camera.aspect);
     renderer.render(world, camera);

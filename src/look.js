@@ -11,7 +11,8 @@ void main() {
 
 export function createLook(renderer) {
   const frame = new THREE.WebGLRenderTarget(1, 1, {
-    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
+    // Store encoded values: eight linear bits leave visible rings in the night scenes.
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.SRGBColorSpace
   });
   const camera = new THREE.Camera();
   const quad = new THREE.PlaneGeometry(2, 2);
@@ -31,14 +32,21 @@ export function createLook(renderer) {
       uniform vec4 aperture, crop;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float ripple(vec2 p) {
+        vec2 cell = floor(p);
+        vec2 blend = smoothstep(0.0, 1.0, fract(p));
+        return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), blend.x),
+          mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), blend.x), blend.y);
+      }
       void main() {
         vec2 pos = vUv - anchor;
         vec2 opening = (vUv - aperture.xy) / max(aperture.zw, vec2(0.02));
         vec2 art = crop.xy + opening * crop.zw;
-        vec2 sampleUv = clamp(art, 0.004, 0.996);
+        // Continue the street as a fading reflection beyond the painted plate.
+        vec2 sampleUv = clamp(1.0 - abs(1.0 - mod(art, 2.0)), 0.004, 0.996);
         vec3 painted = texture2D(plate, sampleUv).rgb;
-        float outsidePainting = 1.0 - smoothstep(0.01, 0.24, length(art - sampleUv));
-        painted *= mix(0.50, 1.0, outsidePainting);
+        float beyond = length(max(abs(art - 0.5) - 0.5, 0.0));
+        painted *= mix(1.0, mix(0.16, 0.55, dawn), smoothstep(0.0, 0.55, beyond));
 
         float drift = vUv.x * 4.5 + travel * 2.9;
         float cell = floor(drift);
@@ -56,9 +64,12 @@ export function createLook(renderer) {
         vec2 halo = vec2(lampX, pos.y - 0.17);
         float glow = exp(-dot(halo, halo) * 24.0);
         float pulse = pow(max(0.0, sin(3.14159 * lamp)), 7.0);
-        float wet = step(vUv.y, anchor.y) * pow(max(0.0, 1.0 - abs(lampX) * 8.0), 3.0);
-        wet *= 0.16 + 0.84 * hash(vec2(floor(gl_FragCoord.y * 0.35), floor(travel * 9.0)));
-        vec3 night = vec3(0.00065, 0.00074, 0.00063) +
+        float below = anchor.y - vUv.y;
+        float waves = ripple(vec2(vUv.x * 9.0 - travel * 2.0, below * 78.0)) * 0.65 +
+          ripple(vec2(vUv.x * 21.0 - travel * 4.6, below * 143.0)) * 0.35;
+        float spread = lampX + (waves - 0.5) * 0.09;
+        float wet = smoothstep(0.0, 0.11, below) * exp(-spread * spread * 150.0) * (0.25 + waves);
+        vec3 night = vec3(0.0021, 0.0026, 0.0021) * (1.0 - silhouette * 0.72) * (0.6 + pos.y) +
           pulse * (glow * 0.037 * (1.0 - silhouette * 0.95) + wet * 0.019) * vec3(0.90, 0.91, 0.67);
         float spill = exp(-dot(opening * 0.62, opening * 0.62));
         painted *= mix(0.86 + spill * 0.28, 1.12, dawn);
@@ -98,7 +109,10 @@ export function createLook(renderer) {
         color *= mix(vignette, 1.0, mirror * 0.88);
         float noise = hash(gl_FragCoord.xy + floor(time * 12.0) * 17.0) - 0.5;
         color += noise * (0.011 / 3.0);
-        color = floor(max(color, 0.0) * 55.0 + mix(0.5, ordered(gl_FragCoord.xy), 0.33333)) / 55.0;
+        // Even steps in perceived brightness keep night gradients free of hard rings.
+        vec3 tone = pow(max(color, 0.0), vec3(1.0 / 2.2));
+        tone = floor(tone * 58.0 + mix(0.5, ordered(gl_FragCoord.xy), 0.6)) / 58.0;
+        color = pow(tone, vec3(2.2));
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }`

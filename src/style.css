@@ -378,16 +378,28 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
 #warning { font-size: 12px; margin: 14px 0 0; line-height: 1.38; }
 #strike { background: #010301; }
 #strike:has(img[hidden]) { background: #010301; }
-#face, #result-face { width: 100%; height: 100%; object-fit: contain; }
-#face { transform: scale(var(--face-zoom, 1)); image-rendering: auto; }
+#face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(var(--face-zoom, 1));
+  transform-origin: 50% 54%;
+  image-rendering: auto;
+  mask-image: radial-gradient(circle closest-side, #000 66%, transparent 99%);
+}
 #result-face {
   pointer-events: none;
   position: absolute;
-  inset: 0;
-  object-position: 72% 50%;
+  inset: 0 0 0 auto;
+  margin-block: auto;
+  width: min(100%, 100dvh);
+  aspect-ratio: 1;
+  object-fit: contain;
   opacity: 0.45;
   filter: saturate(0.68) brightness(0.93);
-  mask-image: radial-gradient(ellipse at 68% 52%, #000 12%, #000b 45%, transparent 77%);
+  mask-image: radial-gradient(closest-side, #000 24%, #000b 58%, transparent 97%);
   animation: face-emerge 2.65s ease-out both;
 }
 @keyframes face-emerge {
@@ -397,6 +409,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
 .result-content { position: relative; text-shadow: 0 2px 17px #030603, 0 1px 2px #030603; }
 #result:has(#result-face:not([hidden])) { background: #080d08; }
 @media (orientation: landscape) {
+  #result-face { right: 12%; }
   #mirror { left: max(18px, calc(env(safe-area-inset-left) + 12px)); transform: none; width: min(46%, 128vh); }
   #dashboard { inset-inline: 0 auto; width: min(49%, 129vh); }
   .dash-body { max-width: none; }

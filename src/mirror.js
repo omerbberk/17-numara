@@ -3,9 +3,9 @@ import { inspectCabin, seatNames, tintCabin } from './cabin.js';
 import { TUNING } from './sim.js';
 
 const rowLayout = [
-  { top: 0.575, head: 0.229, bodyScale: 1.00 },
-  { top: 0.296, head: 0.177, bodyScale: 0.87 },
-  { top: 0.036, head: 0.140, bodyScale: 0.75 }
+  { top: 0.575, head: 0.229, bodyScale: 1.00, glow: 1.00, hem: 0.0 },
+  { top: 0.296, head: 0.177, bodyScale: 0.87, glow: 1.12, hem: 0.24 },
+  { top: 0.036, head: 0.140, bodyScale: 0.75, glow: 1.62, hem: 0.24 }
 ];
 const headSource = { kadin: 116, isci: 114, yasli: 104, ogrenci: 112, hemsire: 111, bekci: 104 };
 const leftToRight = [2.43, 0.76, -2.18];
@@ -28,7 +28,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
   const camera = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.08, 24);
   camera.position.z = 5.2;
   const target = new THREE.WebGLRenderTarget(512, 232, {
-    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.SRGBColorSpace
   });
   const screen = new THREE.Scene();
   const display = new THREE.PlaneGeometry(2, 2);
@@ -89,7 +89,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
   ctx.fillRect(0, 0, 83, 80);
   const fogMap = new THREE.CanvasTexture(fogCanvas);
   fogMap.colorSpace = THREE.SRGBColorSpace;
-  const fogMaterial = new THREE.SpriteMaterial({ map: fogMap, transparent: true, depthWrite: false, opacity: 0.88 });
+  const fogMaterial = new THREE.SpriteMaterial({ map: fogMap, transparent: true, depthWrite: false, depthTest: false, opacity: 0.74 });
   const seats = [];
   const maps = new Map();
   const modelMaterials = new Map();
@@ -118,13 +118,15 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     const dent = block(simple, darkVinyl, 0, 0.075, 0.29, 0.75 * layout.bodyScale, 0.085, 0.63);
     const condensation = new THREE.Sprite(fogMaterial);
     condensation.scale.set(1.25, 0.74, 1);
-    condensation.position.set(index % 3 === 2 ? -0.8 : 0.74, 0.53, -0.51);
+    condensation.position.set(index % 3 === 2 ? -0.46 : 0.46, 0.60, -0.51);
     seat.add(condensation);
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.12 }));
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, alphaTest: 0.02 }));
     const swivel = { value: 0 };
+    const hem = { value: new THREE.Vector2(0, 0.0001) };
     sprite.material.onBeforeCompile = shader => {
       shader.uniforms.swivel = swivel;
-      shader.fragmentShader = 'uniform float swivel;\n' + shader.fragmentShader.replace(
+      shader.uniforms.hem = hem;
+      shader.fragmentShader = 'uniform float swivel;\nuniform vec2 hem;\n' + shader.fragmentShader.replace(
         '#include <map_fragment>', `
           #ifdef USE_MAP
             vec2 sampleUv = vMapUv;
@@ -133,6 +135,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
             sampleUv.x += head * swivel * (0.016 - 0.51 * center * abs(center));
             vec4 sampledDiffuseColor = texture2D(map, sampleUv);
             sampledDiffuseColor.rgb *= 1.0 - head * swivel * (0.08 + center * 0.5);
+            sampledDiffuseColor.a *= smoothstep(hem.x, hem.y, vMapUv.y);
             diffuseColor *= sampledDiffuseColor;
           #endif
         `);
@@ -143,7 +146,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
 
     const point = new THREE.Vector3(x, top - height * 0.145, z).project(camera);
     seats.push({
-      seat, simple, sprite, swivel, top: top - y, cushion, dent, condensation, layout,
+      seat, simple, sprite, swivel, hem, top: top - y, cushion, dent, condensation, layout,
       point: { x: (1 - point.x) / 2, y: (1 - point.y) / 2 }
     });
   }
@@ -257,7 +260,9 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         slot.sprite.position.x = lean * 0.04 + turn * 0.07;
         slot.sprite.position.y = slot.top + lean * 0.016;
         material.rotation = lean * 0.031 - turn * 0.16;
-        material.color.setRGB(1.34 * dim, 1.32 * dim, 1.22 * dim);
+        const { glow, hem } = slot.layout;
+        slot.hem.value.set(map.offset.y - 0.0001, map.offset.y + map.repeat.y * hem);
+        material.color.setRGB(1.34 * dim * glow, 1.32 * dim * glow, 1.22 * dim * glow);
       }
       renderer.setRenderTarget(target);
       renderer.clear();

@@ -58,11 +58,12 @@ export function createAudio(muted) {
     if (!document.hidden && context.state !== 'running') context.resume().catch(() => {});
   }
 
-  function envelope(source, tone, gain, length, delay = 0) {
+  function envelope(source, tone, gain, length, delay = 0, hold = 0) {
     const startTime = context.currentTime + delay;
     const volume = context.createGain();
     volume.gain.setValueAtTime(0.0001, startTime);
     volume.gain.exponentialRampToValueAtTime(gain, startTime + 0.012);
+    if (hold) volume.gain.setValueAtTime(gain, startTime + hold);
     volume.gain.exponentialRampToValueAtTime(0.0001, startTime + length);
     source.connect(tone).connect(volume).connect(master);
     effects.add(source);
@@ -76,20 +77,20 @@ export function createAudio(muted) {
     source.stop(startTime + length + 0.012);
   }
 
-  function air(length, gain, frequency, type = 'bandpass', delay = 0) {
+  function air(length, gain, frequency, type = 'bandpass', delay = 0, hold = 0) {
     const source = context.createBufferSource();
     source.buffer = noise;
     source.loop = true;
-    envelope(source, filter(type, frequency, 1.3), gain, length, delay);
+    envelope(source, filter(type, frequency, 1.3), gain, length, delay, hold);
   }
 
-  function tone(from, to, length, gain, wave = 'sine', delay = 0) {
+  function tone(from, to, length, gain, wave = 'sine', delay = 0, hold = 0) {
     const source = context.createOscillator();
     source.type = wave;
     const now = context.currentTime + delay;
     source.frequency.setValueAtTime(from, now);
     source.frequency.exponentialRampToValueAtTime(to, now + length);
-    envelope(source, filter('lowpass', from * 4), gain, length, delay);
+    envelope(source, filter('lowpass', from * 4), gain, length, delay, hold);
   }
 
   function coin() {
@@ -174,10 +175,13 @@ export function createAudio(muted) {
           }
           break;
         case 'reveal': {
-          const gain = impactAtStop === view.stopIndex ? 0.29 : 1;
+          // The catch must stay the loudest moment, and phone speakers drop the low hit.
+          const length = TUNING.strikeLength;
+          const hold = length * 0.62;
           impactAtStop = view.stopIndex;
-          air(TUNING.strikeLength, 0.41 * gain, 740);
-          tone(125, 35, 0.65, 0.24 * gain, 'sawtooth');
+          air(length, 0.62, 1500, 'bandpass', 0, hold);
+          tone(131, 38, length, 0.40, 'sawtooth');
+          for (const pitch of [523, 557, 829]) tone(pitch, pitch * 0.91, length, 0.13, 'sawtooth', 0, hold);
           break;
         }
       }

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, Vector3, Vector4 } from 'three';
-import { canvasResolution, doorAperture, frameDoor, headRoom, stopCrop } from '../src/framing.js';
+import { bendWalk, canvasResolution, createWalk, doorAperture, frameDoor, headRoom, stopCrop, WALK_LENGTH } from '../src/framing.js';
 import { mirrorHeadRows } from '../src/mirror.js';
 import { hideDriverSeat } from '../src/cabin.js';
 
@@ -91,4 +92,46 @@ test('The dedicated driver seat hides as a node and the legacy seat is removed f
   hideDriverSeat({ Seat_Driver: null, Cabin: cabin });
   assert.equal(seat.geometry.index.count, 0);
   assert.equal(floor.geometry.index.count, floorFaces);
+});
+
+test('Walkers keep their feet on the painted ground at every stop and in both framings', () => {
+  // Painted walkable band of each plate: far edge and door edge, from the top.
+  const bands = {
+    garaj: [0.63, 0.97], mezarlik: [0.60, 0.97], fabrika: [0.63, 0.97],
+    kopru: [0.60, 0.97], sahil: [0.58, 0.97], son: [0.56, 0.97]
+  };
+  for (const portrait of [false, true]) {
+    const camera = new PerspectiveCamera(64, portrait ? 480 / 1039 : 960 / 540, 0.045, 72);
+    frameDoor(camera, cabinFrame, portrait);
+    const opening = doorAperture(camera, cabinFrame, new Vector4(), portrait ? 0.715 : 1);
+    for (const [stop, [far, near]] of Object.entries(bands)) {
+      const walk = createWalk(camera, cabinFrame, stop, opening);
+      const [, , , height] = stopCrop(stop);
+      let lastFoot = 0;
+      let lastSize = 0;
+      for (let distance = 1; distance >= 0; distance -= 0.05) {
+        const foot = cabinFrame.threshold.clone().addScaledVector(cabinFrame.out, 0.16 + distance * WALK_LENGTH);
+        foot.y -= 0.16;
+        const depth = -foot.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        foot.project(camera);
+        const size = bendWalk(walk, depth, foot) * walk.lens / depth;
+        const plateY = 1 - (stopCrop(stop)[1] + ((foot.y + 1) / 2 - opening.y) / opening.w * height);
+        assert(plateY >= far && plateY <= near, `${stop} ${portrait} ${distance.toFixed(2)} ${plateY.toFixed(3)}`);
+        assert(plateY > lastFoot && size > lastSize, `${stop} must approach steadily`);
+        [lastFoot, lastSize] = [plateY, size];
+      }
+    }
+  }
+});
+
+test('Shader sources avoid the words reserved by GLSL ES 3.00', () => {
+  const reserved = ['patch', 'sample', 'smooth', 'flat', 'filter', 'common', 'partition', 'active', 'input', 'output',
+    'resource', 'coherent', 'volatile', 'restrict', 'readonly', 'writeonly', 'subroutine', 'template', 'this', 'half', 'fixed',
+    'superp', 'sizeof', 'cast', 'namespace', 'using', 'union', 'enum', 'typedef', 'class', 'inline', 'interface', 'goto'];
+  const declaration = new RegExp(`\\b(?:float|int|bool|vec[234]|mat[234])\\s+(${reserved.join('|')})\\b(?!\\s*\\()`);
+  const folder = new URL('../src/', import.meta.url);
+  for (const name of readdirSync(folder).filter(name => name.endsWith('.js'))) {
+    const source = readFileSync(new URL(name, folder), 'utf8');
+    for (const [shader] of source.matchAll(/`[^`]*`/g)) assert.doesNotMatch(shader, declaration, name);
+  }
 });
