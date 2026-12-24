@@ -1,0 +1,70 @@
+# Son Dolmuş · 5 duraklık prototip
+
+Tarayıcıda, telefonda ve bilgisayarda oynanan yaklaşık 2 dakikalık korku oyunu. Gece son seferi yapan dolmuşun şoförüsün. İnsanları al, insan olmayanı alma. Aldıysan aynadan bul ve indir.
+
+## Oyuncunun iki hareketi
+1. **KAPI**: kapıyı kapatır ve dolmuşu yürütür (düğme veya Boşluk tuşu). Yalnız kapı tam açıkken çalışır.
+2. **Aynadaki yolcuya dokunmak**: o koltuktakini indirir (fare veya parmak).
+
+Başka tuş, envanter, menü yok.
+
+## Kamera ve ekran
+- Kamera sabit: şoför koltuğundan sağdaki açık kapıya bakış. Kapının dışında durak, ıslak yol ve karanlık derinlik.
+- **Dikiz aynası ekranın üst ortasında ve büyük.** Yatay ekranda genişliğin ~%55'i, dikey telefonda ~%94'ü. Ayna oyunun yarısıdır, süs değildir.
+- Ayna, koltukları önden gösterir (yolcular bize bakar). 9 koltuk: 3 sıra, her sırada solda 2, koridor, sağda 1.
+- Göğüste: YOLCU sayacı (kırmızı LED), KAPI düğmesi, "SON SEFER" tabelası, sallanan nazar boncuğu.
+- Dikey telefonda sıra: ayna üstte, kapı ortada, büyük KAPI düğmesi altta. Dokunma alanları en az 44 px.
+- Düşük iç çözünürlükte çizilir (yatayda yükseklik 360, dikeyde genişlik 360 piksel), `image-rendering: pixelated` ile büyütülür. Yazılar ve düğmeler DOM'da, net.
+
+## Bir durağın akışı
+1. **Yol** (~6,5 sn; aynada kimse yokken ~4 sn): dışarısı akar, sokak lambaları içeriyi süpürür. Aynayı inceleme zamanı.
+2. **Yanaşma** (~1 sn), fren sesi.
+3. **Kapı açılır** (0,7 sn). Karanlıktan birileri yürür (3–3,6 sn).
+4. İnsan eşiği geçince biner: sayaç artar, bozuk para sesi gelir, aynadaki koltuğunda belirir.
+5. **KAPI**: 0,55 sn'de kapanır. Dışarıda kalan ne varsa cama yapışır, sonra dolmuş yürür ve geride kalır. Doğru karar da korkutmalı.
+
+## Kapıdaki tehlike
+- **Kovalayan**: insanın arkasından gelen yaratık. Eşiğe kapı tam kapanmadan ulaşırsa oyun biter. Son insan bindikten sonra eşiğe ulaşma süresi: ilk karşılaşmada 1,7 sn, sonrakilerde en az 1,2 sn.
+- Kapıyı erken kapatırsan insan dışarıda kalır, cama vurur, kurtarılamaz.
+- Herkese hemen kapatmak hayatta tutar ama 0 kişi eve varır. Sonuç ekranı bunu açıkça söyler.
+
+## Aynadaki tehlike (oyunun asıl farkı)
+İnsan kılığında binen iki tür var. Kapıda insandan ayırt edilemezler, sayacı da artırırlar:
+- **Yok**: aynada koltuğu boş görünür. Ama minder çökmüştür ve yanındaki cam buğuludur. Sayaç ile aynadaki kişi sayısı tutmaz.
+- **Ters**: aynada yüzü değil ensesi görünür.
+
+İnsan olmayan binince en arka sıraya oturur. Yolda iç ışık belirli aralıklarla (2,2 sn) bir an kararır (0,25 sn) ve **her kararmada bir sıra öne gelir**. En öndeyken bir kararma daha olursa oyun biter. Duraklarda ilerlemez. Süre çubuğu yok, oyuncu tehlikeyi aynada yaklaşmasından anlar.
+
+**Para uzatma anı** (imza sahnesi): "Yok" türü bindikten sonraki yolda, kararma sonrası sağ alttan kadraja avcunda iki madeni para olan bir el uzanır. Altyazı: "Bir kişi uzatır mısınız?" Aynada o koltuk boştur.
+
+**İndirme**: koltuğa dokununca ani fren, ışık bir an söner, döner. Koltuk boştur.
+- İnsan değilse: sayaç 1 azalır, dışarıda silueti görünür, geride kalır. Altyazı yok, kısa bir rahatlama.
+- İnsansa: sayaç 1 azalır, yol kenarında sana bakakalır. Altyazı: "O insandı."
+
+## Beş durak
+| # | Yer | Ne olur | Öğrettiği |
+|---|---|---|---|
+| 1 | Garaj | Tek insan | "Yolcuyu al. Binince KAPI'ya bas." |
+| 2 | Mezarlık | İnsan + kovalayan gulyabani | "Arkasındakini alma." |
+| 3 | Fabrika | İki kişi biner, biri **Yok**. Sonraki yolda para uzatma anı | "Aynada görünmeyen insan değildir. Koltuğuna dokun." |
+| 4 | Köprü altı | 5 sn kimse yok, ses çekilir. Sonra direğin arkasından yaşlı adam çıkar, yavaş yürür | Sabır |
+| 5 | Sahil | Üç kişi koşar (biri **Ters**), arkalarında karakoncolos | Hepsi birden |
+| Son | Son durak | Şafak. Yolcular tek tek iner, sayaç geriye sayar | Rahatlama |
+
+- 1, 2 ve 3 her turda aynı tür, karakterler değişir. 4 ile 5'in sırası ve 5'teki kurgu tohuma göre değişir: "tek başına alkarısı, kimse yok" seçeneği de 4. durakta çıkabilir.
+- Eve varabilecek insan sayısı tohuma göre hesaplanır ve sonuçta "5/6 yolcu eve vardı" diye yazılır.
+- Son durağa indirilmemiş insan olmayan yolcuyla varılamaz: son yolda mutlaka öne ulaşır.
+
+## Bitişler
+- **Kapıdan girdi**: karanlık, yaratığın yüzü tam ekran 0,8 sn, "Kapıyı geç kapattın."
+- **Aynadan geldi**: ayna boş, sonra hemen arkanda yüz, "Aynaya bakmadın."
+- **Son durak**: kaç yolcu eve vardı, hangi durakta kaybettin, tekrar, paylaş.
+
+## Ton
+Kasım gecesi, sis ve ince yağmur, sodyum lambası turuncusu ile soğuk yeşil gölge. Eski dolmuş: vinil koltuk, püsküllü tavan şeridi, radyodan cızırtı. Kan ve parçalanma yok, korku yüz, sessizlik ve yanlış giden sıradan ayrıntılardan gelir. Karakterlerin tamamı yetişkin.
+
+## Sınırlar
+- Özgün iş. Başka oyunun adı, görseli, sesi, kodu veya yaratığı kullanılmaz. Asansör yok.
+- Gerçek marka, plaka, banknot, kişi yok.
+- Yanıp sönme saniyede 3'ü geçmez (ışığa duyarlılık). `prefers-reduced-motion` açıkken sarsıntı kapanır.
+- Dış ağ isteği, analitik, reklam, çerez yok. İlk yükleme toplamı 6 MB altı.
