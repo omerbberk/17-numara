@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seededRandom } from './stops.js';
+import { stopCrop } from './framing.js';
 
 const vertex = `
 varying vec2 vUv;
@@ -21,32 +22,46 @@ export function createLook(renderer) {
     uniforms: {
       plate: { value: null }, reveal: { value: 0 }, anchor: { value: new THREE.Vector2() },
       aspect: { value: 1 }, travel: { value: 0 }, lamp: { value: 0 }, time: { value: 0 },
-      dawn: { value: 0 }
+      dawn: { value: 0 }, aperture: { value: new THREE.Vector4() }, crop: { value: new THREE.Vector4() }
     },
     fragmentShader: `
       uniform sampler2D plate;
       uniform float reveal, aspect, travel, lamp, time, dawn;
       uniform vec2 anchor;
+      uniform vec4 aperture, crop;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
         vec2 pos = vUv - anchor;
-        float fitY = min(0.54 / max(anchor.y, 0.01), 0.46 / max(1.0 - anchor.y, 0.01));
-        vec2 art = vec2(0.50 + pos.x * min(1.05, aspect / 1.77778) * 0.69, 0.54 + pos.y * fitY);
-        art = clamp(art, 0.003, 0.997);
-        vec3 painted = texture2D(plate, art).rgb;
-        float drift = vUv.x * 4.0 + travel * 2.9;
-        float silhouettes = hash(vec2(floor(drift), 4.0));
-        float skyline = smoothstep(0.05, 0.095, fract(drift)) * step(pos.y, 0.02 + silhouettes * 0.23);
-        float glow = exp(-dot(vec2(pos.x * aspect - (lamp - 0.5) * 0.72, pos.y - 0.18),
-          vec2(pos.x * aspect - (lamp - 0.5) * 0.72, pos.y - 0.18)) * 35.0);
-        float pulse = pow(max(0.0, sin(3.14159 * lamp)), 6.0);
-        float wet = step(vUv.y, anchor.y) * pow(max(0.0, 1.0 - abs(pos.x * aspect - (lamp - 0.5) * 0.72) * 6.0), 3.0);
-        wet *= 0.23 + 0.77 * hash(vec2(floor(gl_FragCoord.y * 0.35), floor(travel * 9.0)));
-        vec3 night = vec3(0.003, 0.006, 0.005) + skyline * vec3(0.002, 0.006, 0.003)
-          + pulse * (glow * 0.047 + wet * 0.036) * vec3(0.76, 0.83, 0.43);
-        float spill = exp(-dot(pos * vec2(aspect, 0.9), pos * vec2(aspect, 0.9)) * 2.6);
-        painted *= mix(0.52 + spill * 0.47, 1.05, dawn);
+        vec2 opening = (vUv - aperture.xy) / max(aperture.zw, vec2(0.02));
+        vec2 art = crop.xy + opening * crop.zw;
+        vec2 sampleUv = clamp(art, 0.004, 0.996);
+        vec3 painted = texture2D(plate, sampleUv).rgb;
+        float outsidePainting = 1.0 - smoothstep(0.01, 0.24, length(art - sampleUv));
+        painted *= mix(0.50, 1.0, outsidePainting);
+
+        float drift = vUv.x * 4.5 + travel * 2.9;
+        float cell = floor(drift);
+        float jitter = hash(vec2(cell, 4.0));
+        float localX = fract(drift);
+        float pole = 1.0 - smoothstep(0.011, 0.023, abs(localX - 0.38));
+        pole *= step(-0.18, pos.y) * step(pos.y, 0.38);
+        float trunk = 1.0 - smoothstep(0.022, 0.075, abs(localX - 0.75 - pos.y * 0.17));
+        trunk *= smoothstep(-0.18, -0.12, pos.y) * step(pos.y, 0.43);
+        vec2 crown = vec2((localX - 0.82) * 2.4, (pos.y - 0.21 - 0.18 * jitter) * 2.1);
+        float tree = max(trunk, 1.0 - smoothstep(0.14, 0.37, length(crown)));
+        float silhouette = max(pole, tree * step(0.44, jitter));
+
+        float lampX = pos.x * aspect - (lamp - 0.5) * 0.69;
+        vec2 halo = vec2(lampX, pos.y - 0.17);
+        float glow = exp(-dot(halo, halo) * 24.0);
+        float pulse = pow(max(0.0, sin(3.14159 * lamp)), 7.0);
+        float wet = step(vUv.y, anchor.y) * pow(max(0.0, 1.0 - abs(lampX) * 8.0), 3.0);
+        wet *= 0.16 + 0.84 * hash(vec2(floor(gl_FragCoord.y * 0.35), floor(travel * 9.0)));
+        vec3 night = vec3(0.00065, 0.00074, 0.00063) +
+          pulse * (glow * 0.037 * (1.0 - silhouette * 0.95) + wet * 0.019) * vec3(0.90, 0.91, 0.67);
+        float spill = exp(-dot(opening * 0.62, opening * 0.62));
+        painted *= mix(0.86 + spill * 0.28, 1.12, dawn);
         gl_FragColor = vec4(mix(night, painted, reveal), 1.0);
         #include <colorspace_fragment>
       }`
@@ -55,12 +70,13 @@ export function createLook(renderer) {
     depthTest: false, depthWrite: false, vertexShader: vertex,
     uniforms: {
       source: { value: frame.texture }, time: { value: 0 }, dark: { value: 0 }, dawn: { value: 0 },
-      pixel: { value: new THREE.Vector2() }
+      pixel: { value: new THREE.Vector2() }, reflection: { value: new THREE.Vector4() }
     },
     fragmentShader: `
       uniform sampler2D source;
       uniform float time, dark, dawn;
       uniform vec2 pixel;
+      uniform vec4 reflection;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float ordered(vec2 p) {
@@ -77,10 +93,12 @@ export function createLook(renderer) {
         color = pow(max(color, 0.0), vec3(0.80));
         color *= mix(vec3(0.82, 1.0, 0.86), vec3(1.06, 0.96, 0.87), dawn);
         float vignette = 1.0 - smoothstep(0.23, 0.76, length((vUv - 0.5) * vec2(1.0, 0.84))) * 0.48;
-        color *= vignette;
+        float mirror = step(reflection.x, vUv.x) * step(vUv.x, reflection.z) *
+          step(reflection.y, vUv.y) * step(vUv.y, reflection.w);
+        color *= mix(vignette, 1.0, mirror * 0.88);
         float noise = hash(gl_FragCoord.xy + floor(time * 12.0) * 17.0) - 0.5;
-        color += noise * 0.011;
-        color = floor(max(color, 0.0) * 55.0 + ordered(gl_FragCoord.xy)) / 55.0;
+        color += noise * (0.011 / 3.0);
+        color = floor(max(color, 0.0) * 55.0 + mix(0.5, ordered(gl_FragCoord.xy), 0.33333)) / 55.0;
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }`
@@ -97,10 +115,16 @@ export function createLook(renderer) {
       frame.setSize(width, height);
       post.uniforms.pixel.value.set(1 / width, 1 / height);
     },
-    begin(plate, view, anchor, travel, lamp, aspect) {
+    begin(plate, view, anchor, aperture, travel, lamp, aspect) {
       const uniforms = street.uniforms;
       uniforms.plate.value = plate;
       uniforms.anchor.value.copy(anchor);
+      uniforms.aperture.value.copy(aperture);
+      uniforms.crop.value.fromArray(stopCrop(view.stopKind));
+      if (view.phase === 'approach') {
+        const t = THREE.MathUtils.smoothstep(view.seconds, 0, 0.92);
+        uniforms.crop.value.x = THREE.MathUtils.lerp(0.50, uniforms.crop.value.x, t);
+      }
       uniforms.aspect.value = aspect;
       uniforms.travel.value = travel;
       uniforms.lamp.value = lamp;
@@ -113,7 +137,9 @@ export function createLook(renderer) {
       renderer.render(outside, camera);
       renderer.clearDepth();
     },
-    composite(view) {
+    composite(view, rect) {
+      post.uniforms.reflection.value.set(rect.x / frame.width, rect.y / frame.height,
+        (rect.x + rect.w) / frame.width, (rect.y + rect.h) / frame.height);
       post.uniforms.time.value = view.time;
       post.uniforms.dark.value = view.dark ? 1 : 0;
       post.uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;

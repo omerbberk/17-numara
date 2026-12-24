@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { createActors } from './actors.js';
 import { createMirror, mirrorHeadRows } from './mirror.js';
-import { disposeCabin, inspectCabin, loadCabin, prepareCabin, seatNames, tintCabin } from './cabin.js';
+import { disposeCabin, hideDriverSeat, inspectCabin, loadCabin, prepareCabin, seatNames, tintCabin, warmDoorway } from './cabin.js';
 import { createLook, createSurfaceMaps } from './look.js';
 import { LOCATIONS, seededRandom } from './stops.js';
-import { frameDoor } from './framing.js';
+import { canvasResolution, doorAperture, frameDoor } from './framing.js';
 import { TUNING } from './sim.js';
 
 export function createScene(canvas, mirrorFrame, art) {
@@ -134,6 +134,7 @@ export function createScene(canvas, mirrorFrame, art) {
   let model;
   let modelNodes;
   let baked;
+  let dawnSpill;
   let disposed = false;
   const doorAngles = [];
   const beadBase = new THREE.Quaternion();
@@ -147,9 +148,17 @@ export function createScene(canvas, mirrorFrame, art) {
     map: residueMap, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide
   });
   const windMaterial = residueMaterial.clone();
+  const contactMaterial = new THREE.MeshBasicMaterial({
+    transparent: true, alphaTest: 0.055, depthWrite: false, side: THREE.DoubleSide
+  });
+  const contact = new THREE.Mesh(glassGeometry, contactMaterial);
+  contact.renderOrder = -1;
+  contact.visible = false;
+  const contactMaps = new Map();
+  let wetPrint;
   const residue = new THREE.Mesh(glassGeometry, residueMaterial);
   const windshield = new THREE.Mesh(glassGeometry, windMaterial);
-  glassEffects.add(residue, windshield);
+  glassEffects.add(contact, residue, windshield);
 
   const backdrops = new Map();
   const random = seededRandom(917);
@@ -174,6 +183,7 @@ export function createScene(canvas, mirrorFrame, art) {
   let mirrorBottom = 0;
   let roadOffset = 0;
   const anchor = new THREE.Vector2();
+  const aperture = new THREE.Vector4();
   const point = new THREE.Vector3();
   const tint = new THREE.Color();
 
@@ -184,10 +194,12 @@ export function createScene(canvas, mirrorFrame, art) {
       return;
     }
     modelNodes = inspectCabin(root);
+    hideDriverSeat(modelNodes);
     baked = prepareCabin(root);
     const threshold = modelNodes.Door_Threshold.getWorldPosition(new THREE.Vector3());
     const driver = modelNodes.Eye_Driver.getWorldPosition(new THREE.Vector3());
     const direction = threshold.x >= driver.x ? 1 : -1;
+    dawnSpill = warmDoorway(baked, threshold, direction);
     frame = { model: true, threshold, driver, out: new THREE.Vector3(direction, 0, 0), side: new THREE.Vector3(0, 0, direction) };
     for (const [index, name] of ['Door_Front', 'Door_Rear'].entries()) {
       const leaf = modelNodes[name];
@@ -206,9 +218,7 @@ export function createScene(canvas, mirrorFrame, art) {
     const bounds = canvas.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
     portrait = bounds.height > bounds.width;
-    const scale = 360 / (portrait ? bounds.width : bounds.height);
-    const w = Math.round(bounds.width * scale);
-    const h = Math.round(bounds.height * scale);
+    const [w, h] = canvasResolution(bounds.width, bounds.height);
     renderer.setSize(w, h, false);
     look.resize(w, h);
     camera.aspect = w / h;
@@ -225,6 +235,7 @@ export function createScene(canvas, mirrorFrame, art) {
   function positionCamera(view) {
     const shake = motion.matches ? 0 : view.shake * Math.sin(view.time * 60) * 0.036;
     frameDoor(camera, frame, portrait, shake);
+    doorAperture(camera, frame, aperture, portrait ? 1 - mirrorBottom - 0.01 : 1);
 
     point.copy(frame.threshold).addScaledVector(frame.out, 38);
     point.y = camera.position.y;
@@ -232,7 +243,7 @@ export function createScene(canvas, mirrorFrame, art) {
     anchor.set(portrait ? 0.52 : 0.745, THREE.MathUtils.clamp((point.y + 1) / 2, 0.38, 0.78));
   }
 
-  function updateRain(view, driving) {
+  function updateRain(view, driving, sweep) {
     for (let i = 0; i < drops.length; i++) {
       const [x, y, z, speed] = drops[i];
       const head = 4.4 - ((y + view.time * speed) % 6);
@@ -247,16 +258,63 @@ export function createScene(canvas, mirrorFrame, art) {
     }
     position.needsUpdate = true;
     rainLines.visible = view.phase !== 'dawn';
-    rainLines.material.opacity = view.calm ? 0.105 : 0.19;
+    rainLines.material.opacity = driving ? 0.016 + 0.22 * sweep : view.calm ? 0.10 : 0.18;
+    rainLines.material.color.setHex(driving ? 0x929781 : 0xb4c2a5);
   }
 
-  function updateGlass(view) {
-    residue.position.copy(frame.threshold).addScaledVector(frame.out, -0.085).addScaledVector(frame.side, 0.16);
-    residue.position.y += 1.16;
-    residue.rotation.y = model ? Math.PI / 2 : 0;
-    residue.scale.set(model ? 0.73 : 1.26, 0.76, 1);
-    residueMaterial.opacity = view.glassHit < 0 ? 0 :
-      0.9 * Math.max(0, 1 - view.glassHit / 2.75) * Math.min(1, 0.25 + view.glassHit * 15);
+  function windowMap(name, closeUp) {
+    const key = closeUp ? 'cam-' + name : name;
+    if (!contactMaps.has(key)) {
+      const texture = art.texture(key);
+      if (!closeUp) {
+        texture.repeat.set(0.5, name === 'gulyabani' ? 0.41 : 0.60);
+        texture.offset.y = 1 - texture.repeat.y;
+      }
+      contactMaps.set(key, texture);
+    }
+    return contactMaps.get(key);
+  }
+
+  function updateGlass(view, sweep) {
+    const hit = view.glassHit >= 0;
+    const roadTime = view.phase === 'road' ? view.seconds : 0;
+    const pullingAway = THREE.MathUtils.smoothstep(roadTime, TUNING.windowRide, TUNING.windowRide + TUNING.windowFade);
+    contact.visible = Boolean(hit && view.windowHunter && pullingAway < 1);
+    if (contact.visible) {
+      const closeUp = art.ready('cam-' + view.windowHunter);
+      const map = windowMap(view.windowHunter, closeUp);
+      if (contactMaterial.map !== map) {
+        contactMaterial.map = map;
+        contactMaterial.needsUpdate = true;
+      }
+      const shudder = !motion.matches && pullingAway === 0 ?
+        Math.sin(view.time * 25) * 0.018 * Math.exp(-view.glassHit * 3.9) : 0;
+      contact.position.copy(frame.threshold).addScaledVector(frame.out, 0.088 + pullingAway * 1.6)
+        .addScaledVector(frame.side, (model ? 0.245 : 0.40) + shudder + pullingAway * 0.44);
+      contact.position.y += (model ? 1.16 : 1.49) - pullingAway * 0.12;
+      contact.rotation.y = model ? -Math.PI / 2 : 0;
+      contact.scale.set(model ? 0.86 : 1.24, model ? 0.91 : 1.23, 1);
+      contactMaterial.opacity = (1 - pullingAway) * (1 - pullingAway);
+      const light = (view.dark ? 0.64 : 1.30 + 0.20 * sweep) * (1 - pullingAway * 0.76);
+      contactMaterial.color.setRGB(light, light * 0.99, light * 0.88);
+    }
+
+    if ((hit || view.omen === 'palm') && !wetPrint && art.ready('el-izi')) wetPrint = art.texture('el-izi');
+    const print = wetPrint ?? residueMap;
+    for (const material of [residueMaterial, windMaterial]) {
+      if (material.map !== print) {
+        material.map = print;
+        material.needsUpdate = true;
+      }
+    }
+    residue.position.copy(frame.threshold).addScaledVector(frame.out, -0.072)
+      .addScaledVector(frame.side, model ? -0.22 : -0.31);
+    residue.position.y += model ? 0.94 : 1.08;
+    residue.rotation.y = model ? -Math.PI / 2 : 0;
+    residue.scale.set(model ? 0.31 : 0.40, model ? 0.34 : 0.44, 1);
+    residueMaterial.opacity = hit ? (wetPrint ? 0.57 : 0.21) *
+      THREE.MathUtils.smoothstep(view.glassHit, 0.08, 0.44) *
+      (1 - THREE.MathUtils.smoothstep(view.glassHit, 1.34, 3.20)) : 0;
     residue.visible = residueMaterial.opacity > 0;
 
     const palm = view.omen === 'palm' ? Math.sin(Math.PI * view.omenTime / TUNING.omenLength) : 0;
@@ -266,7 +324,7 @@ export function createScene(canvas, mirrorFrame, art) {
     windshield.position.y += 1.17;
     windshield.rotation.y = model && portrait ? Math.PI / 2 : 0;
     windshield.scale.set(0.62, 0.64, 1);
-    windMaterial.opacity = 0.66 * palm;
+    windMaterial.opacity = (wetPrint ? 0.54 : 0.19) * palm;
     windshield.visible = palm > 0;
   }
 
@@ -283,14 +341,19 @@ export function createScene(canvas, mirrorFrame, art) {
     const dawn = stop === 'son';
     // The garage tube loses intensity with one slow, irregular oscillation.
     const fixture = stop === 'garaj' && !driving ? 0.79 + Math.sin(view.time * 8.1) * 0.13 : 1;
-    const lighting = (view.dark ? 0.17 : dawn ? 1.02 : 0.49 + 0.55 * sweep) * fixture;
-    tint.setRGB(dawn ? 1.12 : 0.83, 1, dawn ? 0.85 : 0.86);
-    if (baked) tintCabin(baked, lighting, tint);
+    const lighting = (view.dark ? 0.17 : dawn ? 1.44 : 0.49 + 0.55 * sweep) * fixture;
+    tint.setRGB(dawn ? 1.22 : 0.83, 1, dawn ? 0.80 : 0.86);
+    const glassLight = view.phase === 'road' ? 0.13 + 0.39 * sweep : dawn ? 0.40 : 0.58;
+    if (baked) {
+      tintCabin(baked, lighting, tint, glassLight);
+      dawnSpill.value = dawn ? 0.25 + Math.max(0, view.door) * 0.75 : 0;
+    }
+    glass.opacity = view.phase === 'road' ? 0.04 + sweep * 0.09 : 0.23;
     street.position.copy(frame.threshold).addScaledVector(frame.out, 2.15)
       .addScaledVector(frame.side, -3.8 + (driving ? lamp * 7.6 : 3.2));
     street.position.y += 2.8;
-    street.intensity = dawn ? 17 : 8.6 * lighting;
-    street.color.setHex(dawn ? 0xffd1a0 : 0xd5dc9a);
+    street.intensity = dawn ? 32 : 8.6 * lighting;
+    street.color.setHex(dawn ? 0xffc797 : 0xd5dc9a);
     ambient.intensity = lighting * 2.1;
     dashLamp.intensity = view.dark ? 0 : 1.35 * fixture;
     const open = THREE.MathUtils.smoothstep(view.door, 0, 1);
@@ -312,15 +375,15 @@ export function createScene(canvas, mirrorFrame, art) {
     }
 
     positionCamera(view);
-    updateRain(view, driving);
-    updateGlass(view);
+    updateRain(view, driving, sweep);
+    updateGlass(view, sweep);
     actors.update(view, frame, camera, portrait ? mirrorBottom + 0.016 : 0.025, sweep, motion.matches);
 
-    look.begin(backdrops.get(stop), view, anchor, roadOffset, lamp, camera.aspect);
+    look.begin(backdrops.get(stop), view, anchor, aperture, roadOffset, lamp, camera.aspect);
     renderer.render(world, camera);
     if (rect.w > 0 && rect.h > 0) mirror.render(view, rect, look.frame, sweep);
     renderer.setViewport(0, 0, canvas.width, canvas.height);
-    look.composite(view);
+    look.composite(view, rect);
   }
 
   return {
@@ -336,7 +399,8 @@ export function createScene(canvas, mirrorFrame, art) {
       actors.dispose();
       look.dispose();
       for (const map of backdrops.values()) map.dispose();
-      for (const map of [surfaceMap, residueMap]) map.dispose();
+      for (const map of [...contactMaps.values(), surfaceMap, residueMap]) map.dispose();
+      wetPrint?.dispose();
       if (model) {
         world.remove(model);
         disposeCabin(model);

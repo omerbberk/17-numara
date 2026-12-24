@@ -199,3 +199,32 @@ test('A loss holds black for 100 ms and keeps the face for another 800 ms', () =
   assert.equal(game.state().phase, 'result');
   assert.equal(game.view().face, 'yuz-gulyabani');
 });
+
+test('The final door opens before passengers walk out one by one, and the last rider looks back', () => {
+  const game = createGame({ seed: 123, startStop: 3 });
+  for (let i = 0; i < 1300 && game.state().phase !== 'dawn'; i++) {
+    perfect(game, game.state());
+    game.step(0.05);
+  }
+  assert.equal(game.state().phase, 'dawn');
+  assert(!game.state().doorOpen);
+  game.step(TUNING.opening);
+  assert(game.state().doorOpen);
+  assert.equal(game.state().humansHome, 0);
+
+  while (!game.view().departures.some(rider => rider.last)) {
+    assert(game.state().phase === 'dawn');
+    const previousHome = game.state().humansHome;
+    game.step(TUNING.fixedStep);
+    assert(game.state().humansHome - previousHome <= 1);
+  }
+  assert.equal(game.state().humansHome, game.state().humansPossible);
+  assert(game.state().doorOpen);
+  assert(!game.view().departures.find(rider => rider.last).glancing);
+  game.step(TUNING.dawnGlance);
+  assert(game.view().departures.find(rider => rider.last).glancing);
+  game.step(TUNING.dawnGlanceEnd - TUNING.dawnGlance);
+  assert(!game.view().departures.find(rider => rider.last).glancing);
+  game.step(TUNING.dawnWalk - TUNING.dawnGlanceEnd + TUNING.fixedStep);
+  assert.equal(game.state().ending, 'home');
+});

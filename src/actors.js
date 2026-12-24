@@ -202,11 +202,24 @@ export function createArt() {
   const files = new Set(JSON.parse(document.querySelector('#art-catalog')?.textContent ?? '[]'));
   const cache = new Map();
   const fallbackUrls = new Map();
+  const images = new Map();
+  let active = true;
   function has(name) {
     return files.has(name + '.webp');
   }
   function url(name) {
     return import.meta.env.BASE_URL + 'art/' + name + '.webp';
+  }
+  function preload(name) {
+    if (!has(name)) return null;
+    if (!images.has(name)) {
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = url(name);
+      const ready = image.decode().then(() => image, () => null);
+      images.set(name, { image, ready });
+    }
+    return images.get(name);
   }
   function drawn(name) {
     if (!cache.has(name)) {
@@ -227,19 +240,26 @@ export function createArt() {
   }
 
   return {
-    texture(name) {
-      const texture = new THREE.CanvasTexture(drawn(name));
+    preload, has,
+    ready(name) {
+      const image = images.get(name)?.image;
+      return Boolean(image?.complete && image.naturalWidth);
+    },
+    texture(name, fallback = name) {
+      const entry = preload(name);
+      const source = entry?.image.complete && entry.image.naturalWidth ? entry.image :
+        fallback ? drawn(fallback) : document.createElement('canvas');
+      const texture = new THREE.CanvasTexture(source);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.magFilter = THREE.NearestFilter;
       texture.minFilter = THREE.LinearFilter;
       texture.generateMipmaps = false;
-      if (has(name)) {
-        const image = new Image();
-        image.onload = () => {
+      if (entry && source !== entry.image) {
+        void entry.ready.then(image => {
+          if (!active || !image) return;
           texture.image = image;
           texture.needsUpdate = true;
-        };
-        image.src = url(name);
+        });
       }
       return texture;
     },
@@ -249,6 +269,8 @@ export function createArt() {
       return fallbackUrls.get(name);
     },
     clear() {
+      active = false;
+      images.clear();
       cache.clear();
       fallbackUrls.clear();
     }
@@ -322,7 +344,7 @@ export function createActors(scene, art) {
   }
 
   function show(slot, actor, placement, camera, minTop) {
-    const { x, depth, base, time, light, opacity, frame, bob, walking } = placement;
+    const { x, depth, base, time, light, opacity, frame, bob, walking, artName = actor.art } = placement;
     ground.copy(base.threshold).addScaledVector(base.side, x).addScaledVector(base.out, depth);
     ground.y -= 0.16;
     projected.copy(ground).project(camera);
@@ -335,7 +357,7 @@ export function createActors(scene, art) {
       return;
     }
     const width = height * (actor.art === 'karakoncolos' ? 0.67 : 0.5);
-    const map = frameMap(actor.art, frame);
+    const map = frameMap(artName, frame);
     const material = slot.person.material;
     if (material.map !== map) {
       material.map = map;
@@ -364,6 +386,7 @@ export function createActors(scene, art) {
     update(view, base, camera, minTop, lamp, reduced) {
       let index = 0;
       for (const actor of view.outside) {
+        if (actor.kind === 'hunter' && view.glassHit >= 0) continue;
         const time = view.time + actor.index * 0.14;
         const stalk = pose(actor, time);
         const atWindow = view.phase === 'closing' || view.phase === 'road';
@@ -373,11 +396,9 @@ export function createActors(scene, art) {
         const lane = (actor.index % 3 - 1) * 0.47 + Math.floor(actor.index / 3) * 0.19;
         const distance = stalk.distance * (1 - intercept);
         const hunter = actor.kind === 'hunter';
-        const alongside = hunter && !reduced && view.phase === 'road' && view.seconds < 0.9;
-        const stride = alongside ? Math.sin(time * 16) * 0.095 : 0;
         const light = (hunter ? 0.72 : 0.93) * (0.32 + 0.85 * (1 - distance));
         show(slots[index++], actor, {
-          x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10 + stride,
+          x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
           depth: 0.16 + distance * 8.7 + depart - actor.entry * 0.11,
           base, time, light, opacity: Math.min(1, (1 - distance) * 4) * Math.max(0, 1 - depart * 0.18),
           frame: stalk.frame, bob: reduced ? 0 : 0.039, walking: stalk.mobile && !atWindow
@@ -391,12 +412,27 @@ export function createActors(scene, art) {
           opacity: 1 - rider.age / TUNING.ejectionVisible, frame: 0, bob: 0, walking: false
         }, camera, minTop);
       }
+      for (const rider of view.departures) {
+        if (index === slots.length) break;
+        const elapsed = rider.last
+          ? Math.min(rider.age, TUNING.dawnGlance) + Math.max(0, rider.age - TUNING.dawnGlanceEnd)
+          : rider.age;
+        const back = 'arka-' + rider.art;
+        const artName = !rider.glancing && art.ready(back) ? back : rider.art;
+        show(slots[index++], rider, {
+          x: 0.035 + elapsed * 0.20, depth: 0.25 + elapsed * 2.0,
+          base, time: rider.age, light: 1.33 - elapsed * 0.12,
+          opacity: 1 - THREE.MathUtils.smoothstep(rider.age, TUNING.dawnWalk - 0.5, TUNING.dawnWalk),
+          frame: rider.glancing ? 0 : Math.floor(elapsed * 4.5) % 2,
+          bob: reduced || rider.glancing ? 0 : 0.035, walking: !rider.glancing, artName
+        }, camera, minTop);
+      }
       if (view.omen === 'figure' && index < slots.length) {
         const secondLamp = view.omenTime > 1.17;
         const pulse = Math.sin(Math.PI * Math.min(1, (view.omenTime % 1.17) / 1.17)) ** 4;
         show(slots[index++], { art: 'bekci' }, {
           x: secondLamp ? 0.21 : -0.52, depth: secondLamp ? 2.05 : 4.8,
-          base, time: view.time, light: 0.35 + 0.32 * lamp, opacity: pulse * 0.79,
+          base, time: view.time, light: 0.72 + 0.64 * lamp, opacity: pulse * 0.94,
           frame: 0, bob: 0, walking: false
         }, camera, minTop);
       }

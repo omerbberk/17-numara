@@ -124,7 +124,7 @@ export function createUI(art, signal, actions) {
       setScreen('strike');
       face.hidden = view.seconds < TUNING.strikeDark;
       const zoom = Math.max(0, Math.min(1, (view.seconds - TUNING.strikeDark) / TUNING.strikeLength));
-      face.style.setProperty('--face-zoom', String(1.04 + zoom * 0.20));
+      face.style.setProperty('--face-zoom', String(1 + zoom * 0.24));
     } else if (view.phase === 'result') {
       setScreen('result');
       showResult(view);
@@ -232,7 +232,13 @@ export function createUI(art, signal, actions) {
         button.style.left = x * 100 + '%';
         button.style.top = y * 100 + '%';
         button.setAttribute('aria-label', copy.seat + ' ' + (index + 1));
-        on(button, 'click', () => actions.seat(index));
+        on(button, 'pointerdown', () => button.classList.add('pointer-focused'));
+        on(button, 'blur', () => button.classList.remove('pointer-focused'));
+        on(button, 'keydown', () => button.classList.remove('pointer-focused'));
+        on(button, 'click', event => {
+          if (event.detail > 0 || event.pointerType) button.blur();
+          actions.seat(index);
+        });
         mirrorFrame.append(button);
         return button;
       });

@@ -8,7 +8,8 @@ export const TUNING = Object.freeze({
   runFirst: 2.8, runSecond: 3.12, runLast: 3.45, bridgeWait: 5, bridgeWalk: 4.6,
   garageGrace: 7, blinkEvery: 2.2, blinkLength: 0.25, ejectLength: 0.48,
   ejectDark: 0.24, handDelay: 0.08, handLength: 2.65, captionLength: 2.85,
-  mirrorGrace: 0.3, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15,
+  mirrorGrace: 0.3, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15, dawnWalk: 2.7, dawnGlance: 1.25, dawnGlanceEnd: 1.93,
+  windowRide: 1, windowFade: 0.48,
   quietLead: 1.45, omenStart: 1.1, omenLength: 2.35, stalkFps: 8,
   footstepEvery: 0.46, windowHit: 0.35, windowRelease: 2.1, ejectionVisible: 2, cameraShake: 0.28
 });
@@ -42,6 +43,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
   let remainder = 0;
   let platform = [];
   let ejections = [];
+  const departures = [];
   let count = 0;
   let humansHome = 0;
   let ending = null;
@@ -229,11 +231,12 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
             ending = 'home';
             switchTo('result');
           } else {
-            ejections = [{ ...board[seat], tick }];
+            const last = count === 1;
+            departures.push({ ...board[seat], tick, last });
             board[seat] = null;
             count--;
             humansHome++;
-            nextUnload += roundTick(TUNING.unloadEvery);
+            nextUnload += roundTick(last ? TUNING.dawnWalk : TUNING.unloadEvery);
             emit('alight');
           }
         }
@@ -269,7 +272,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       aboard: board.flatMap((rider, seat) => rider ? [{ seat, kind: rider.kind }] : []),
       outside: platform.filter(actor => actor.status === 'waiting').map(actor =>
         ({ kind: actor.kind, distance: Math.max(0, distance(actor)) })),
-      doorOpen: phase === 'open', humansPossible, humansHome, ending
+      doorOpen: phase === 'open' || (phase === 'dawn' && elapsed >= roundTick(TUNING.opening)), humansPossible, humansHome, ending
     };
   }
 
@@ -294,7 +297,8 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
         phase === 'closing' ? seconds - TUNING.windowHit :
           phase === 'road' ? seconds + TUNING.closing - TUNING.windowHit : -1 : -1,
       time: tick * TUNING.fixedStep,
-      door: phase === 'opening' ? clamp(seconds / TUNING.opening) : phase === 'open' ? 1 :
+      windowHunter: hunter?.closedDistance !== undefined ? hunter.art : null,
+      door: phase === 'opening' || phase === 'dawn' ? clamp(seconds / TUNING.opening) : phase === 'open' ? 1 :
         phase === 'closing' ? 1 - clamp(seconds / TUNING.closing) : 0,
       canClose: phase === 'open' && tick >= holdUntil,
       dark: tick < darkUntil, braking: tick < holdUntil,
@@ -310,6 +314,11 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
           kind: actor.kind, art: actor.art, index: actor.index, distance: clamp(distance(actor)),
           entry: phase === 'open' ? clamp(1 - (actor.arrivalTick - elapsed) * TUNING.fixedStep / TUNING.entrySlide) : 0
         })),
+      departures: phase === 'dawn' ? departures.flatMap(rider => {
+        const age = (tick - rider.tick) * TUNING.fixedStep;
+        if (age >= TUNING.dawnWalk) return [];
+        return [{ ...rider, age, glancing: rider.last && age >= TUNING.dawnGlance && age < TUNING.dawnGlanceEnd }];
+      }) : [],
       ejections: ejections.map(rider => ({ ...rider, age: (tick - rider.tick) * TUNING.fixedStep }))
     };
   }

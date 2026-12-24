@@ -26,10 +26,12 @@ let playing = false;
 let activated = false;
 let speed = 1;
 let paused = false;
+const warmedStops = new Set();
 
 function newRound() {
   seed = fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
   route = createStops(seed, TUNING);
+  warmedStops.clear();
   game = createGame({ seed, startStop });
 }
 newRound();
@@ -48,6 +50,7 @@ function start() {
   playing = true;
   previous = null;
   ui.begin(game.view());
+  art.preload('el-izi');
   scene.resize();
   schedule();
 }
@@ -92,6 +95,14 @@ function frame(now) {
   previous = now;
   game.step(dt);
   const view = game.view();
+  if (['approach', 'opening', 'open'].includes(view.phase) && !warmedStops.has(view.stopIndex)) {
+    warmedStops.add(view.stopIndex);
+    const hunter = route[view.stopIndex]?.arrivals.find(actor => actor.kind === 'hunter');
+    if (hunter) art.preload('cam-' + hunter.art);
+  }
+  if (view.phase === 'road' && view.stopIndex === route.length - 1) {
+    for (const rider of view.board) if (rider?.kind === 'human') art.preload('arka-' + rider.art);
+  }
   for (const event of game.events) {
     ui.handle(event, view);
     audio.event(event, view);

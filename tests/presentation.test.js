@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Vector3 } from 'three';
-import { frameDoor, headRoom } from '../src/framing.js';
+import { BoxGeometry, Group, Mesh, PerspectiveCamera, Vector3, Vector4 } from 'three';
+import { canvasResolution, doorAperture, frameDoor, headRoom, stopCrop } from '../src/framing.js';
 import { mirrorHeadRows } from '../src/mirror.js';
+import { hideDriverSeat } from '../src/cabin.js';
 
 const cabinFrame = {
   model: true,
@@ -43,4 +44,51 @@ test('Portrait mirror head sizes clear the minimums and ignore invisible riders'
   assert(front.headHeight >= 28);
   assert(rear.headHeight >= 17);
   assert.equal(mirrorHeadRows(board, 153.6).length, 2);
+});
+
+test('Canvas resolution uses 540 landscape rows and 480 portrait columns', () => {
+  assert.deepEqual(canvasResolution(1280, 720), [960, 540]);
+  assert.deepEqual(canvasResolution(390, 844), [480, 1039]);
+});
+
+test('Stop crops retain their landmark pairs within the visible portrait doorway', () => {
+  const camera = new PerspectiveCamera(75, 390 / 844, 0.045, 72);
+  frameDoor(camera, cabinFrame, true);
+  const opening = doorAperture(camera, cabinFrame, new Vector4(), 0.715);
+  const landmarks = {
+    garaj: [[0.196, 0.47]],
+    mezarlik: [[0.125, 0.35], [0.296, 0.57]],
+    fabrika: [[0.80, 0.88], [0.79, 0.53]],
+    kopru: [[0.431, 0.67]],
+    sahil: [[0.143, 0.63], [0.58, 0.19]]
+  };
+  for (const [stop, points] of Object.entries(landmarks)) {
+    const [u, v, width, height] = stopCrop(stop);
+    for (const [landmarkX, landmarkY] of points) {
+      const x = opening.x + opening.z * ((landmarkX - u) / width);
+      const y = opening.y + opening.w * ((landmarkY - v) / height);
+      assert(Math.abs(x - opening.x) < opening.z / 2, stop);
+      assert(Math.abs(y - opening.y) < opening.w / 2, stop);
+    }
+  }
+});
+
+test('The dedicated driver seat hides as a node and the legacy seat is removed from cabin geometry', () => {
+  const Seat_Driver = new Group();
+  hideDriverSeat({ Seat_Driver });
+  assert.equal(Seat_Driver.visible, false);
+
+  const cabin = new Group();
+  const seat = new Mesh(new BoxGeometry(0.45, 0.8, 0.4));
+  seat.position.set(-0.46, 0.62, -1.47);
+  seat.geometry.clearGroups();
+  const floor = new Mesh(new BoxGeometry(1.88, 0.01, 4.55));
+  floor.position.y = -0.03;
+  floor.geometry.clearGroups();
+  const floorFaces = floor.geometry.index.count;
+  cabin.add(seat, floor);
+  cabin.updateMatrixWorld(true);
+  hideDriverSeat({ Seat_Driver: null, Cabin: cabin });
+  assert.equal(seat.geometry.index.count, 0);
+  assert.equal(floor.geometry.index.count, floorFaces);
 });

@@ -3,9 +3,9 @@ import { inspectCabin, seatNames, tintCabin } from './cabin.js';
 import { TUNING } from './sim.js';
 
 const rowLayout = [
-  { top: 0.635, head: 0.229, bodyScale: 1.00 },
-  { top: 0.346, head: 0.177, bodyScale: 0.87 },
-  { top: 0.068, head: 0.140, bodyScale: 0.75 }
+  { top: 0.575, head: 0.229, bodyScale: 1.00 },
+  { top: 0.296, head: 0.177, bodyScale: 0.87 },
+  { top: 0.036, head: 0.140, bodyScale: 0.75 }
 ];
 const headSource = { kadin: 116, isci: 114, yasli: 104, ogrenci: 112, hemsire: 111, bekci: 104 };
 const leftToRight = [2.43, 0.76, -2.18];
@@ -27,7 +27,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
   cabin.fog = new THREE.Fog(0x131c18, 7, 20);
   const camera = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.08, 24);
   camera.position.z = 5.2;
-  const target = new THREE.WebGLRenderTarget(384, 176, {
+  const target = new THREE.WebGLRenderTarget(512, 232, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
   });
   const screen = new THREE.Scene();
@@ -77,31 +77,29 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
   }
 
   const fogCanvas = document.createElement('canvas');
-  [fogCanvas.width, fogCanvas.height] = [96, 64];
+  [fogCanvas.width, fogCanvas.height] = [128, 80];
   const ctx = fogCanvas.getContext('2d');
-  const mist = ctx.createRadialGradient(48, 31, 1, 48, 31, 31);
-  mist.addColorStop(0, '#bac6acbe');
-  mist.addColorStop(0.62, '#a5b7a476');
-  mist.addColorStop(1, '#9eb7a100');
+  ctx.scale(1.55, 1);
+  const mist = ctx.createRadialGradient(41, 39, 1, 41, 39, 36);
+  mist.addColorStop(0, '#b5c5ae96');
+  mist.addColorStop(0.42, '#abbcaf6f');
+  mist.addColorStop(0.76, '#98ae9a31');
+  mist.addColorStop(1, '#98ae9a00');
   ctx.fillStyle = mist;
-  ctx.fillRect(0, 0, 96, 64);
-  for (let index = 0; index < 7; index++) {
-    ctx.fillStyle = '#bdc7aa50';
-    ctx.fillRect(36 + index * 5, 27 + (index * 13) % 14, 1, 8 + (index * 9) % 9);
-  }
+  ctx.fillRect(0, 0, 83, 80);
   const fogMap = new THREE.CanvasTexture(fogCanvas);
   fogMap.colorSpace = THREE.SRGBColorSpace;
-  const fogMaterial = new THREE.SpriteMaterial({ map: fogMap, transparent: true, depthWrite: false });
+  const fogMaterial = new THREE.SpriteMaterial({ map: fogMap, transparent: true, depthWrite: false, opacity: 0.88 });
   const seats = [];
   const maps = new Map();
   const modelMaterials = new Map();
-  let modelShell;
   for (let index = 0; index < 9; index++) {
     const row = Math.floor(index / 3);
     const layout = rowLayout[row];
     const x = leftToRight[index % 3] * (1 - row * 0.045);
     const top = (0.5 - layout.top) * height;
-    const y = top - (row === 0 ? 1.05 : row === 1 ? 0.84 : 0.71);
+    // Keep the seat anchors fixed as the portraits move higher in the opening.
+    const y = (0.5 - [0.635, 0.346, 0.068][row]) * height - [1.05, 0.84, 0.71][row];
     const z = -row * 1.96;
     const seat = new THREE.Group();
     const simple = new THREE.Group();
@@ -120,7 +118,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     const dent = block(simple, darkVinyl, 0, 0.075, 0.29, 0.75 * layout.bodyScale, 0.085, 0.63);
     const condensation = new THREE.Sprite(fogMaterial);
     condensation.scale.set(1.25, 0.74, 1);
-    condensation.position.set(index % 3 === 2 ? -0.9 : 0.82, 0.53, -0.52);
+    condensation.position.set(index % 3 === 2 ? -0.8 : 0.74, 0.53, -0.51);
     seat.add(condensation);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.12 }));
     const swivel = { value: 0 };
@@ -140,7 +138,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         `);
     };
     sprite.center.set(0.5, 1);
-    sprite.position.set(0, top - y, 0.14);
+    sprite.position.set(0, top - y, 0.59);
     seat.add(sprite);
 
     const point = new THREE.Vector3(x, top - height * 0.145, z).project(camera);
@@ -168,7 +166,12 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     const nodes = inspectCabin(root);
     if (!nodes) return;
 
-    modelShell = new THREE.Group();
+    if (!nodes.Seat_Driver) {
+      // Look from behind the baked driver's seat, before the passenger rows.
+      camera.position.z = 3.12;
+      camera.updateMatrixWorld(true);
+    }
+    const modelShell = new THREE.Group();
     const eye = nodes.Eye_Mirror.getWorldPosition(new THREE.Vector3());
     modelShell.position.set(eye.x * 3.72, -2.02, Math.min(0, eye.z + 1.24));
     modelShell.rotation.y = Math.PI;
@@ -178,6 +181,8 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
       nodes[key].matrixWorld.decompose(clone.position, clone.quaternion, clone.scale);
       modelShell.add(clone);
     }
+    const driverSeat = modelShell.getObjectByName('Seat_Driver');
+    if (driverSeat) driverSeat.visible = false;
     cabin.add(modelShell);
     fallback.visible = false;
     for (const [index, slot] of seats.entries()) {
@@ -216,7 +221,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     setCabin,
     render(view, rect, frame, streetLight) {
       const reflectionLost = view.ending === 'mirror';
-      const dim = view.dark ? 0.21 : view.phase === 'dawn' ? 1.16 : 0.78 + streetLight * 0.28;
+      const dim = view.dark ? 0.27 : view.phase === 'dawn' ? 1.32 : 1.12 + streetLight * 0.20;
       light.intensity = 1.9 * dim;
       aisle.intensity = 8 * dim;
       tint.setRGB(0.91, 1, 0.86);
@@ -252,7 +257,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         slot.sprite.position.x = lean * 0.04 + turn * 0.07;
         slot.sprite.position.y = slot.top + lean * 0.016;
         material.rotation = lean * 0.031 - turn * 0.16;
-        material.color.setRGB(1.02 * dim, 1.08 * dim, 0.96 * dim);
+        material.color.setRGB(1.34 * dim, 1.32 * dim, 1.22 * dim);
       }
       renderer.setRenderTarget(target);
       renderer.clear();
