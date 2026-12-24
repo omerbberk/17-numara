@@ -48,8 +48,9 @@ export function crossing(art, delay, arrival, boarded, tuning) {
 
 const lieAbout = {
   tek: 'empty', takip: 'empty', kapis: 'empty', bekle: 'empty',
+  inen: 'empty', telas: 'empty', aktarma: 'empty',
   cift: 'all', sahte: 'all', cifte: 'all', kos: 'all', kiyamet: 'all',
-  tuzak: 'wait', grup: 'wait', sikisik: 'wait'
+  tuzak: 'wait', grup: 'wait', zil: 'wait'
 };
 
 // What the dispatcher says about each stop. Later on somebody else is on the line, too.
@@ -108,7 +109,7 @@ export function createRoute(seed, night, tuning, round = 0) {
   };
   const stroll = () => tuning.walkMin + random() * (tuning.walkMax - tuning.walkMin);
   const { margin } = rules;
-  const { bridgeWait, bridgeWalk, slowWalk, overtake } = tuning;
+  const { bridgeWait, bridgeWalk, slowWalk, overtake, alightAt } = tuning;
   // A later start means the creature passes the rider closer to the door.
   const chaseDelay = rules.chase;
 
@@ -134,7 +135,15 @@ export function createRoute(seed, night, tuning, round = 0) {
     tuzak: () => [hunter(bridgeWait + tuning.walkMin + margin, bridgeWait)],
     // The creature is faster than the rider: only the headlights can hold it.
     kapis: () => [human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)],
-    sikisik: () => [human(tuning.walkMin), human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)],
+    // Somebody aboard rings the bell and gets off; the door has to stay open for them.
+    inen: () => [hunter(alightAt.inen + margin, 0.3, alightAt.inen)],
+    telas: () => [hunter(alightAt.telas - overtake, chaseDelay * 0.7, alightAt.telas)],
+    aktarma: () => {
+      const rider = human(stroll());
+      return [rider, hunter(rider.arrival + margin, 0.4, rider.arrival)];
+    },
+    // The bell rings but nobody stands up.
+    zil: () => [hunter(tuning.walkMin + margin, 0.3)],
     grup: () => [human(tuning.runFirst), human(tuning.runLast), hunter(tuning.runLast + margin, 0, tuning.runLast)],
     kos: () => [human(tuning.runFirst), fake(tuning.runSecond), human(tuning.runLast), hunter(tuning.runLast + margin, 0, tuning.runLast)],
     kiyamet: () => [human(tuning.runFirst), fake(tuning.runSecond), human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)]
@@ -150,19 +159,31 @@ export function createRoute(seed, night, tuning, round = 0) {
       const last = Math.max(...arrivals.map(actor => actor.arrival));
       arrivals.push({ ...hunter(last + tuning.dawdle, last + 1.2, last), late: true });
     }
-    return { kind: index === 0 ? 'garaj' : calm ? nextQuietPlace() : nextOpenPlace(), type, calm, arrivals };
+    const stop = { kind: index === 0 ? 'garaj' : calm ? nextQuietPlace() : nextOpenPlace(), type, calm, arrivals };
+    if (type === 'zil' || alightAt[type]) stop.bell = { alightAt: alightAt[type] ?? 0 };
+    return stop;
   });
 
   // legs[0] leads to the first stop, legs[n] follows stop n.
   const legs = Array(stops.length + 1).fill(null);
+  // Whoever stands on the road: a person who still fits into the story, a creature, or a turned back.
+  if (!people.includes('yasli')) crowd.push('yasli');
+  const strangers = [];
+  const stranger = () => {
+    if (!strangers.length) strangers.push(...['human', 'hunter', 'reversed'].filter(who => who !== 'human' || crowd.length));
+    const who = strangers.splice(rules.lesson === 'ahead' && crowd.length && !legs[1] ? 0 : Math.floor(random() * strangers.length), 1)[0];
+    return { who, art: who === 'human' ? human(0).art : who === 'reversed' ? pick(REVERSED) : nextHunter() };
+  };
   const place = kind => {
-    const free = legs.flatMap((leg, index) => index && !leg ? [index] : []);
+    const free = legs.flatMap((leg, index) => index && !leg && !stops[index]?.bell ? [index] : []);
     const quiet = free.filter(index => !stops[index - 1].arrivals.some(actor => !['human', 'hunter'].includes(actor.kind)));
     const index = pick(quiet.length ? quiet : free);
-    legs[index] = { kind, art: stops[index - 1].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
+    if (kind === 'ahead') legs[index] = { kind, ...stranger() };
+    else legs[index] = { kind, art: stops[index - 1].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
   };
-  if (rules.lesson) legs[1] = { kind: rules.lesson, art: stops[0].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
-  for (const kind of ['pry', 'lamp']) {
+  if (rules.lesson === 'ahead') legs[1] = { kind: 'ahead', ...stranger() };
+  else if (rules.lesson) legs[1] = { kind: rules.lesson, art: stops[0].arrivals.find(actor => actor.kind === 'hunter')?.art ?? nextHunter() };
+  for (const kind of ['pry', 'lamp', 'stall', 'ahead']) {
     for (let left = rules[kind] - (rules.lesson === kind ? 1 : 0); left > 0; left--) place(kind);
   }
   const calls = createCalls(seededRandom((seed ^ Math.imul(night + round * 16, 0x27d4eb2f)) >>> 0), stops, legs, rules, night);

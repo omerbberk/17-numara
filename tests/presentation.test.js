@@ -6,6 +6,8 @@ import { bendWalk, canvasResolution, createWalk, doorAperture, frameDoor, headRo
 import { HUNTERS, LOCATIONS, REVERSED, WALKERS } from '../src/stops.js';
 import { mirrorHeadRows } from '../src/mirror.js';
 import { hideDriverSeat } from '../src/cabin.js';
+import { CLUES, SECRET } from '../src/story.js';
+import { ITEMS } from '../src/sim.js';
 
 const cabinFrame = {
   model: true,
@@ -153,7 +155,7 @@ test('Every character and place has all of its drawings', () => {
     ...WALKERS, ...WALKERS.map(art => 'arka-' + art), ...REVERSED.map(art => 'ters-' + art),
     ...HUNTERS.flatMap(art => [art, 'cam-' + art, 'yuz-' + art]), 'yuz-yok',
     ...LOCATIONS.map(kind => 'durak-' + kind), 'kapak', 'el-para', 'el-izi', 'parmak',
-    ...[1, 2, 3, 4, 5, 6].map(night => 'ipucu-' + night), 'son-ayna'
+    ...CLUES, SECRET, ...ITEMS.map(item => 'esya-' + item), 'esya-nazar-kirik'
   ];
   assert.deepEqual(needed.filter(name => !files.has(name + '.webp')), []);
 });

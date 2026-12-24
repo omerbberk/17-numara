@@ -201,13 +201,13 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     }
   }
 
-  function riderMap(rider) {
+  function riderMap(rider, standing) {
     const reverse = rider.kind === 'reversed';
-    const key = reverse ? 'ters-' + rider.art : rider.art;
+    const key = (reverse ? 'ters-' + rider.art : rider.art) + (standing ? '-ayakta' : '');
     if (!maps.has(key)) {
-      const map = art.texture(key);
+      const map = art.texture(reverse ? 'ters-' + rider.art : rider.art);
       const pixels = reverse ? 384 : 768;
-      const cropHeight = reverse ? 359 : 224;
+      const cropHeight = reverse ? 359 : standing ? 400 : 224;
       const cropWidth = reverse ? 379 : 284;
       const cropTop = reverse ? 17 : 26;
       const headPixels = reverse ? 223 : headSource[rider.art] ?? 108;
@@ -219,18 +219,21 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
   }
 
   const tint = new THREE.Color();
+  let rise = 0;
   return {
     seatPoints: seats.map(seat => seat.point),
     setCabin,
     render(view, rect, frame, streetLight) {
       const reflectionLost = view.ending === 'mirror';
-      const dim = view.lampOut ? 0.045 : view.dark ? 0.27 : view.phase === 'dawn' ? 1.32 : 1.12 + streetLight * 0.20;
+      const dim = view.lampOut || view.stall ? 0.045 + (view.stall ? 0.05 : 0) : view.dark ? 0.27 : view.phase === 'dawn' ? 1.32 : 1.12 + streetLight * 0.20;
       light.intensity = 1.9 * dim;
       aisle.intensity = 8 * dim;
       tint.setRGB(0.91, 1, 0.86);
       tintCabin(modelMaterials, dim, tint);
-      fogMaterial.color.setScalar(view.lampOut ? 0.1 : 1);
+      fogMaterial.color.setScalar(view.lampOut || view.stall ? 0.1 : 1);
       const glance = view.omen === 'glance' ? view.board.findIndex(rider => rider?.kind === 'human') : -1;
+      if (view.standing < 0) rise = 0;
+      else rise += (1 - rise) * (reducedMotion.matches ? 1 : 0.09);
       for (const [index, slot] of seats.entries()) {
         const rider = reflectionLost ? null : view.board[index];
         const absent = rider?.kind === 'absent';
@@ -244,7 +247,8 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
           slot.sunkModel.visible = absent;
         }
         if (!slot.sprite.visible) continue;
-        const { map, cropHeight, cropWidth, headPixels } = riderMap(rider);
+        const standing = index === view.standing;
+        const { map, cropHeight, cropWidth, headPixels } = riderMap(rider, standing);
         const material = slot.sprite.material;
         if (material.map !== map) {
           material.map = map;
@@ -259,10 +263,10 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         slot.swivel.value = turn;
         slot.sprite.scale.set(spriteHeight * cropWidth / cropHeight * 0.84, spriteHeight, 1);
         slot.sprite.position.x = lean * 0.04 + turn * 0.07;
-        slot.sprite.position.y = slot.top + lean * 0.016;
+        slot.sprite.position.y = slot.top + lean * 0.016 + (standing ? rise * headHeight * [0.62, 0.85, 0.42][Math.floor(index / 3)] : 0);
         material.rotation = lean * 0.031 - turn * 0.16;
         const { hem } = slot.layout;
-        const glow = slot.layout.glow * (rider.kind === 'reversed' ? 1.5 : rider.kind === 'copy' ? 0.86 : 1);
+        const glow = (standing ? 1 + rise * 0.35 : 1) * slot.layout.glow * (rider.kind === 'reversed' ? 1.5 : rider.kind === 'copy' ? 0.86 : 1);
         slot.hem.value.set(map.offset.y - 0.0001, map.offset.y + map.repeat.y * hem);
         material.color.setRGB(1.34 * dim * glow, 1.32 * dim * glow, 1.22 * dim * glow);
       }

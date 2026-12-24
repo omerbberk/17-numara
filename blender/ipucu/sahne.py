@@ -1,9 +1,9 @@
-# blender -b --factory-startup -P blender/ipucu/sahne.py -- 5|6  (5: kopuk telsiz, 6: ehliyet)
+# blender -b --factory-startup -P blender/ipucu/sahne.py -- 5|6|kaset|iz|nazar|boncuk|fener  (5: kopuk telsiz, 6: ehliyet, iz: kardaki lastik izi)
 import bpy, math, sys, random, os
 klasor=os.path.dirname(os.path.abspath(__file__))
 from mathutils import Vector
 hangi=sys.argv[-1]; bpy.ops.wm.read_factory_settings(use_empty=True); S=bpy.context.scene; random.seed(17)
-S.render.engine='CYCLES'; S.cycles.samples=140; S.cycles.use_denoising=True; S.render.resolution_x=S.render.resolution_y=768
+S.render.engine='CYCLES'; S.cycles.samples=140 if len(sys.argv[-1])==1 else 110; S.cycles.use_denoising=True; S.render.resolution_x=S.render.resolution_y=768
 try:
     p=bpy.context.preferences.addons['cycles'].preferences; p.compute_device_type='METAL'; p.get_devices(); [setattr(d,'use',True) for d in p.devices]; S.cycles.device='GPU'
 except Exception as e: print('cpu',e)
@@ -69,7 +69,7 @@ if hangi=='5':
     for k in range(60): damla((random.uniform(-.55,.55),-.185-.0,random.uniform(-.1,.12)),random.uniform(.003,.007),su)
     lamba('AREA',(-1.1,-1.5,1.0),(0,0,-.15),34,SARI,.35); lamba('SPOT',(1.3,-1.3,.5),(.2,0,-.3),26,(.62,.9,.62),.3,aci=.9); lamba('POINT',(0,-.36,.045),(0,0,0),.35,(.75,.95,.3),.08)
     kamera((-.10,-2.35,-.10),(-.0,0,-.26),58,(0,-.25,-.1))
-else:
+elif hangi=='6':
     zemin=mat('zemin',(.045,.048,.034),.34,.25,.65,6,.55); kutu('zemin',(0,0,-.06),(6,6,.1),zemin,.0)
     bpy.ops.mesh.primitive_grid_add(size=1,x_subdivisions=90,y_subdivisions=60,location=(0,0,.012)); o=bpy.context.object; o.scale=(1.5,.98,1); bpy.ops.object.transform_apply(location=False,rotation=False,scale=True); o.rotation_euler=(0,0,.16)
     for v in o.data.vertices:
@@ -83,4 +83,98 @@ else:
     for k in range(3): kutu('dis',(.445-k*.018,-.89+k*.028+.0,.0),(.05,.014,.012),krom,.002,(0,0,-.55))
     lamba("SPOT",(-1.5,-1.7,1.9),(-.12,.0,0),300,SARI,.10,aci=.56); lamba('AREA',(1.6,1.8,1.4),(0,0,0),7,(.45,.8,.6),.8)
     kamera((.02,-1.42,1.70),(.04,-.07,0),50,(-.35,0,.02))
+elif hangi=='kaset':
+    zemin=mat('zemin',(.05,.052,.038),.3,.2,.65,6,.55); kutu('zemin',(0,0,-.05),(6,6,.1),zemin,.0)
+    govde=mat('kgovde',(.10,.105,.085),.34,0,.45,16,.12); etiket=mat('etiket',(.60,.56,.38),.7,0,.42,7,.2); koyu=mat('koyu',(.012,.014,.012),.35,0,.3,20); serit=mat('serit',(.075,.035,.018),.18,.1,.3,30); murekkep=mat('murekkep',(.02,.025,.06),.6,0,.2,20,0); beyaz=mat('makara',(.55,.53,.42),.45,0,.3,20)
+    bpy.ops.object.empty_add(location=(0,0,0)); kok=bpy.context.object; once=set(bpy.data.objects)
+    kutu('g',(0,0,.075),(1.42,.90,.13),govde,.03); kutu('alt',(0,-.35,.148),(.98,.17,.03),govde,.012); kutu('e',(0,.10,.142),(1.26,.56,.012),etiket,.01); kutu('pencere',(0,.03,.147),(.70,.20,.014),koyu,.03)
+    kutu('cizgi',(0,.235,.149),(1.16,.006,.004),murekkep,.0); kutu('kirmizi',(0,-.135,.149),(1.26,.035,.004),mat('kir',(.42,.05,.03),.6,0,.4,12,0),.0)
+    for x in(-.23,.23):
+        silindir((x,.03,.153),.082,.012,beyaz,(0,0,0)); silindir((x,.03,.160),.045,.012,koyu,(0,0,0))
+        for k in range(6): a=k*math.tau/6; kutu('dis',(x+math.cos(a)*.047,.03+math.sin(a)*.047,.164),(.022,.011,.01),beyaz,.002,(0,0,a))
+    silindir((-.115,.03,.152),.155,.006,serit,(0,0,0)); 
+    for x,y in((-.65,.38),(.65,.38),(-.65,-.38),(.65,-.38),(0,-.36)): silindir((x,y,.144+(.02 if x==0 else 0)),.024,.012,mat('vida',(.4,.39,.3),.3,1,.5,20),(0,0,0))
+    t=bpy.data.curves.new('y','FONT'); t.body='17'; t.font=bpy.data.fonts.load('/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf'); t.size=.17; t.extrude=.001; o=bpy.data.objects.new('y',t); S.collection.objects.link(o); o.location=(-.55,.255,.149); o.rotation_euler=(0,0,.03); t.materials.append(murekkep)
+    for o in set(bpy.data.objects)-once: o.parent=kok
+    kok.rotation_euler=(0,0,.24); kok.location=(-.03,.16,0)
+    def bant(n,g=.017):
+        c=bpy.data.curves.new('b','CURVE'); c.dimensions='3D'; c.extrude=g; c.bevel_depth=0; q=c.splines.new('NURBS'); q.points.add(len(n)-1); q.use_endpoint_u=True; q.order_u=4
+        for a,b in zip(q.points,n): a.co=(*b,1); a.tilt=random.uniform(-.9,.9)
+        o=bpy.data.objects.new('b',c); S.collection.objects.link(o); c.materials.append(serit)
+    for k,(bx,by) in enumerate(((-.12,-.30),(.13,-.25))):
+        n=[(bx,by,.10),(bx,by-.10,.05)]; x,y=bx,by-.18
+        for i in range(64): f=i*.83+k*2; x=(-.30 if k==0 else .34)+math.cos(f)*(.13+.0035*i)+random.uniform(-.09,.09)+(i/64)*(-.22 if k==0 else .30); y=-.62+math.sin(f*1.13)*(.10+.002*i)+random.uniform(-.05,.05); n.append((x,y,.025+.0011*i+.03*random.random()))
+        bant(n)
+    for k in range(110):
+        x,y=random.uniform(-1.4,1.4),random.uniform(-1.2,1.1); ic=abs(x)<.62 and -.2<y<.5; damla((x,y,.152 if ic else .002),random.uniform(.006,.02)*(.6 if ic else 1),su)
+    lamba("SPOT",(-1.6,-1.5,1.9),(-.05,.0,0),300,SARI,.10,aci=.62); lamba('AREA',(1.6,1.8,1.4),(0,0,0),7,(.45,.8,.6),.8)
+    kamera((.02,-1.62,1.95),(.0,-.10,0),50,(0,0,.1))
+elif hangi in('nazar','boncuk'):
+    zemin=mat('zemin',(.05,.052,.038),.3,.2,.65,6,.55); kutu('zemin',(0,0,-.05),(6,6,.1),zemin,.0)
+    def cam(renk):
+        m=bpy.data.materials.new('cam'); m.use_nodes=True; b=m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value=(*renk,1); b.inputs['Roughness'].default_value=.12; b.inputs['Coat Weight'].default_value=.7; b.inputs['Coat Roughness'].default_value=.04; return m
+    renkler=[(.62,cam((.008,.035,.17)),.10),(.40,cam((.62,.66,.58)),.125),(.255,cam((.05,.22,.36)),.142),(.125,cam((.006,.007,.010)),.158)]
+    kirik=[(-.02,.70),(.05,.46),(-.05,.30),(.06,.13),(-.045,-.04),(.05,-.19),(-.035,-.36),(.03,-.50),(-.02,-.70)]
+    def yari(r,m,h,sag,yer,don):
+        n=[]; adim=70; ic=[p for p in kirik if math.hypot(*p)<r]
+        def kes(a,b):
+            for i in range(200):
+                t=i/199; x,y=a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t
+                if math.hypot(x,y)<=r: return (x,y)
+        i0=kirik.index(ic[0]); i1=kirik.index(ic[-1]); ust=kes(kirik[i0-1],kirik[i0]) if i0 else ic[0]; alt=kes(kirik[i1+1],kirik[i1]) if i1+1<len(kirik) else ic[-1]
+        a0,a1=math.atan2(ust[1],ust[0]),math.atan2(alt[1],alt[0])
+        if sag: a1=a1 if a1<a0 else a1-math.tau
+        else: a1=a1 if a1>a0 else a1+math.tau
+        yay=[(math.cos(a0+(a1-a0)*k/adim)*r,math.sin(a0+(a1-a0)*k/adim)*r) for k in range(adim+1)]; n=yay+[p for p in reversed(ic)]
+        if sag: n=n[::-1]
+        me=bpy.data.meshes.new('h'); me.from_pydata([(x,y,0) for x,y in n],[],[tuple(range(len(n)))]); o=bpy.data.objects.new('h',me); S.collection.objects.link(o); o.location=(*yer,.0); o.rotation_euler=(0,0,don); so=o.modifiers.new('s','SOLIDIFY'); so.thickness=h; so.offset=1; bv=o.modifiers.new('b','BEVEL'); bv.width=.014; bv.segments=3; o.data.materials.append(m)
+    if hangi=='boncuk':
+        for r,m,h in renkler: silindir((0,0,h/2),r,h,m,(0,0,0),.03,96)
+    for r,m,h in renkler if hangi=='nazar' else (): yari(r,m,h,False,(-.10,.02),.10); yari(r,m,h,True,(-.035,.005),.015)
+    for k in range(16 if hangi=='nazar' else 0): a=random.uniform(0,6.28); d=random.uniform(.1,.95); kutu('kirinti',(.02+math.cos(a)*d*.35,-.62-d*.28,.008),(random.uniform(.012,.05),random.uniform(.01,.035),.016),renkler[k%3][1],.002,(random.random(),random.random(),a))
+    ip=mat('ip',(.30,.27,.17),.8,0,.5,30); tel([(-.13,.60,.10),(-.16,.78,.06),(-.05,.96,.02),(.22,1.0,.02),(.46,.84,.02),(.60,.98,.02),(.86,.92,.02)],.017,ip); silindir((-.13,.60,.10),.05,.05,mat('halka',(.42,.40,.27),.3,1,.5,18),(0,0,0))
+    for k in range(6): u=Vector((.86,.92,.02)); tel([u,u+Vector((.05,random.uniform(-.03,.03),0)),u+Vector((.10+.04*random.random(),random.uniform(-.09,.06),0))],.004,ip)
+    for k in range(120): x,y=random.uniform(-1.3,1.3),random.uniform(-1.1,1.1); ic=math.hypot(x,y)<.55; damla((x,y,.12 if ic and math.hypot(x,y)<.38 else .002),random.uniform(.006,.02)*(.6 if ic else 1),su)
+    lamba("SPOT",(-1.5,-1.6,1.9),(-.02,.0,0),300,SARI,.10,aci=.60); lamba('AREA',(1.3,1.6,1.3),(0,0,0),10,(.45,.85,.75),.6)
+    kamera((.02,-1.42,2.05),(.02,.03,0),50,(0,0,.1))
+elif hangi=='fener':
+    zemin=mat('zemin',(.05,.052,.038),.3,.2,.65,6,.55); kutu('zemin',(0,0,-.05),(6,6,.1),zemin,.0)
+    krom=mat('fkrom',(.50,.48,.34),.26,1,.45,14); kauc=mat('kauc',(.02,.022,.018),.42,0,.4,30); d=(0,math.pi/2,0); z=.17
+    bpy.ops.object.empty_add(location=(0,0,0)); kok=bpy.context.object; once=set(bpy.data.objects)
+    silindir((-.18,0,z),.125,.95,krom,d); silindir((-.69,0,z),.135,.09,krom,d); silindir((-.20,0,z),.133,.46,kauc,d)
+    for k in range(12): silindir((-.41+k*.038,0,z),.140,.013,kauc,d)
+    bpy.ops.mesh.primitive_cone_add(radius1=.125,radius2=.225,depth=.20,location=(.39,0,z),rotation=d,vertices=48); bpy.context.object.data.materials.append(krom); bpy.ops.object.shade_smooth()
+    silindir((.53,0,z),.235,.09,krom,d); silindir((.572,0,z),.20,.012,mat('mercek',(.9,.88,.6),.1,0,.05,9,0,((1,.93,.6),9)),d)
+    kutu('dugme',(.10,-.0,z+.135),(.13,.05,.03),kauc,.01); lamba('SPOT',(.60,0,z),(2,0,.02),160,(1,.93,.62),.05,aci=1.3)
+    for o in set(bpy.data.objects)-once: o.parent=kok
+    kok.rotation_euler=(0,0,-.42); kok.location=(-.14,.10,0)
+    for k in range(90): damla((random.uniform(-1.3,1.3),random.uniform(-1.1,1.1),.002),random.uniform(.006,.02),su)
+    lamba("SPOT",(-1.3,-1.7,1.9),(-.1,.0,.1),260,SARI,.12,aci=.62); lamba('AREA',(1.2,1.7,1.3),(0,0,0),8,(.45,.85,.7),.6)
+    kamera((.02,-1.60,1.75),(.02,-.02,.08),50,(0,0,.1))
+elif hangi=='iz':
+    from mathutils import noise as G
+    kar=mat('kar',(.50,.56,.54),.62,0,.22,5,.35); b=kar.node_tree.nodes['Principled BSDF']; b.inputs['Subsurface Weight'].default_value=.25; b.inputs['Subsurface Radius'].default_value=(.12,.16,.18)
+    nx,ny=420,620; X=lambda i:-5.2+10.4*i/(nx-1); Y=lambda j:-1+20*(j/(ny-1))**1.5; vs=[]
+    def orta(y): return .05+.0065*max(0,y-2)**2*(1 if y<11 else 1)
+    for j in range(ny):
+        y=Y(j)
+        for i in range(nx):
+            x=X(i); z=.10*G.noise((x*.45,y*.4,1))+.025*G.noise((x*2.3,y*2.0,5))+.010*G.noise((x*9,y*8,9)); 
+            if y>12.2: z-=(y-12.2)**1.4*.55
+            m=orta(y)
+            for yan in(-.62,.62):
+                u=abs(x-m-yan)
+                if u<.17: z-=.085*(1-(u/.17)**6)+.012*(1 if (int(y*16)+int((x+9)*22))%2 else 0)
+                elif u<.29: z+=.035*(1-abs(u-.22)/.07)
+            z+=.07*math.exp(-((x-m)/.30)**2)*.25; vs.append((x,y,z))
+    fs=[(j*nx+i,j*nx+i+1,(j+1)*nx+i+1,(j+1)*nx+i) for j in range(ny-1) for i in range(nx-1)]; me=bpy.data.meshes.new('kar'); me.from_pydata(vs,[],fs); o=bpy.data.objects.new('kar',me); S.collection.objects.link(o); me.materials.append(kar); [setattr(p,'use_smooth',True) for p in me.polygons]
+    pas=mat('pas',(.20,.17,.11),.5,.6,.6,6,.4); m=orta(12)
+    for x in(-4.6,-3.3,-2.0,-.75,2.35,3.6,4.8): kutu('dikme',(x,12.0,.40),(.13,.13,1.0),pas,.02); kutu('karust',(x,12.0,.92),(.17,.17,.06),kar,.02)
+    for z in(.42,.74):
+        kutu('ray',(-2.75,12.0,z),(4.0,.05,.11),pas,.01); kutu('ray',(3.6,12.0,z),(2.5,.05,.11),pas,.01)
+        kutu('egri',(-.42,12.35,z-.10),(.95,.05,.11),pas,.01,(.0,.24,.72)); kutu('egri',(2.05,12.42,z-.13),(.9,.05,.11),pas,.01,(0,-.2,-.85))
+    for k in range(420):
+        y=random.uniform(.6,12); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=random.uniform(.004,.011)*(1+y*.12),location=(random.uniform(-.45,.45)*(y+1.4),y,random.uniform(.2,.5*(y+1.2)))); bpy.context.object.data.materials.append(kar)
+    lamba('SPOT',(-.65,-1.3,.95),(.5,9,.0),2600,SARI,.10,aci=.62); lamba('SPOT',(.75,-1.3,.95),(1.1,9,.0),2600,SARI,.10,aci=.62); lamba('AREA',(-3,16,6),(0,8,0),90,(.45,.75,.85),4)
+    kamera((.05,-1.0,1.42),(.55,8.6,.12),34)
 S.render.filepath=f'{klasor}/ham{hangi}.png'; bpy.ops.render.render(write_still=True)

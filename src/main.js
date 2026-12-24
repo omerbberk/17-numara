@@ -1,9 +1,12 @@
-import { createGame, TUNING } from './sim.js';
-import { clampNight, ENDLESS, NIGHTS } from './nights.js';
+import { createGame, ITEMS, TUNING } from './sim.js';
+import { clampNight, DAILY, dailySeed, dayNumber, ENDLESS, isEndless, NIGHTS } from './nights.js';
 import { createRoute } from './stops.js';
 import { createArt } from './actors.js';
 import { createScene } from './scene.js';
 import { createAudio } from './audio.js';
+import { createHaptics } from './haptics.js';
+import { drawCard } from './card.js';
+import { CLUES, FOUND_AFTER, SECRET } from './story.js';
 import { createUI, readPreference, savePreference } from './ui.js';
 import './style.css';
 
@@ -18,6 +21,7 @@ const controller = new AbortController();
 const { signal } = controller;
 const art = createArt();
 const audio = createAudio(readPreference('muted') === 'true');
+const haptics = createHaptics(matchMedia('(prefers-reduced-motion: reduce)'));
 const canvas = document.querySelector('#view');
 const mirrorFrame = document.querySelector('#mirror-frame');
 let scene;
@@ -41,18 +45,35 @@ let fresh = false;
 let told = false;
 const seen = new Set((readPreference('seen') ?? '').split(',').filter(Boolean));
 let found = [];
+// Nights finished without losing anybody; all ten of them open the other ending.
+const clean = new Set((readPreference('clean') ?? '').split(',').map(Number).filter(number => number >= 1 && number <= NIGHTS.length));
+let item = readPreference('item');
+if (!ITEMS.includes(item) || unlocked <= FOUND_AFTER[item]) item = null;
+let spent = false;
+let day = dayNumber(new Date());
+
+function today() {
+  const [date, best, tries] = (readPreference('daily') ?? '').split(':').map(Number);
+  return date === day ? { best: best || 0, tries: tries || 0 } : { best: 0, tries: 0 };
+}
+
+const spotless = () => NIGHTS.every((_, index) => index + 1 === NIGHTS.length || clean.has(index + 1));
 
 function buildRound() {
   ({ stops: route, legs } = createRoute(seed, night, TUNING, round));
   warmedStops.clear();
   warmedFor = -1;
-  game = createGame({ seed, startStop: round ? 1 : startStop, night, round });
+  game = createGame({
+    seed, startStop: isEndless(night) ? 1 : startStop, night, round, spent, before: survived,
+    item: night === DAILY ? null : item, reunion: night === NIGHTS.length && startStop === 1 && spotless()
+  });
 }
 
 function newRound() {
-  seed = fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
+  day = dayNumber(new Date());
+  seed = night === DAILY ? dailySeed(day) : fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
   round = survived = 0;
-  fresh = told = false;
+  fresh = told = spent = false;
   found = [];
   buildRound();
 }
@@ -87,7 +108,7 @@ function start() {
     }
     if (last.passed) night = clampNight(last.night + 1);
     newRound();
-  }
+  } else if (night === DAILY && day !== dayNumber(new Date())) newRound();
   audio.reset();
   unlock();
   scene.reset();
@@ -109,15 +130,23 @@ function light() {
 
 const ui = createUI(art, signal, {
   start, door, light,
-  progress: () => ({ night, unlocked, seen, found, record, fresh, total: survived }),
+  progress: () => ({
+    night, unlocked, seen, found, record, fresh, clean, item, total: survived, today: today(), secret: readPreference('secret') === 'true'
+  }),
   storyNext() {
     if (playing) return;
     if (game.view().night === NIGHTS.length) ui.result(game.view());
     else start();
   },
   night(value) {
-    if (playing || value > unlocked) return;
+    if (playing || (value === DAILY ? unlocked < 2 : value > unlocked)) return;
     night = value;
+    newRound();
+  },
+  item(name) {
+    if (playing || unlocked <= FOUND_AFTER[name]) return;
+    item = item === name ? null : name;
+    savePreference('item', item ?? '');
     newRound();
   },
   home() {
@@ -132,7 +161,19 @@ const ui = createUI(art, signal, {
     audio.setMuted(muted);
   },
   stopKind(index) { return route[index]?.kind; },
-  share(copy) {
+  async share(copy, locale) {
+    if (isEndless(night)) {
+      const daily = night === DAILY;
+      const date = new Date(Math.floor(day / 10000), Math.floor(day / 100) % 100 - 1, day % 100).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+      const { tries } = today();
+      const blob = await drawCard({
+        cover: art.imageSource('kapak'), game: copy.game, mode: daily ? copy.daily + ' · ' + date : copy.endless,
+        score: copy.cardStops(survived), note: daily ? copy.cardTry(tries) : copy.record(record), stops: survived
+      }).catch(() => null);
+      const text = daily ? copy.dailyShare(date, survived, tries) : copy.endlessShare(survived);
+      const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+      if (blob) return { blob, text, url: local ? '' : location.origin + location.pathname };
+    }
     const url = new URL(location.pathname, location.href);
     url.searchParams.set('seed', seed);
     if (night !== 1) url.searchParams.set('night', night);
@@ -167,7 +208,8 @@ function frame(now) {
     if (hunter) art.preload('cam-' + hunter.art);
   }
   const leg = view.phase === 'road' && view.leaving ? legs[view.stopIndex + 1] : null;
-  if (leg?.kind === 'pry') art.preload('cam-' + leg.art);
+  if (leg?.kind === 'pry' || leg?.kind === 'stall') art.preload('cam-' + leg.art);
+  if (leg?.kind === 'ahead') art.preload((leg.who === 'reversed' ? 'arka-' : '') + leg.art);
   if (leg?.kind === 'pry' || view.windowHunter === 'hortlak') art.preload('parmak');
   const nextStop = view.phase === 'road' ? view.leaving ? view.stopIndex + 1 : view.stopIndex : -1;
   if (nextStop >= 0 && nextStop !== warmedFor) {
@@ -179,29 +221,50 @@ function frame(now) {
       if (actor.kind === 'reversed') art.preload('ters-' + actor.art);
     }
   }
+  // Whoever gets off walks away, so the drawing from behind has to be here in time.
+  if (nextStop > 0 && route[nextStop]?.bell) {
+    for (const rider of view.board) if (rider?.kind === 'human') art.preload('arka-' + rider.art);
+  }
   if (view.phase === 'road' && view.stopIndex === route.length - 1) {
     for (const rider of view.board) if (rider?.kind === 'human') art.preload('arka-' + rider.art);
-    if (night <= NIGHTS.length) art.preload(night === NIGHTS.length ? 'son-ayna' : 'ipucu-' + night);
+    if (night <= NIGHTS.length) art.preload(CLUES[night - 1]);
+    if (night === NIGHTS.length && view.complete && spotless()) {
+      art.preload(SECRET);
+      art.preload('arka-bekci');
+    }
   }
   for (const event of game.events) {
     if (discover(event)) event.fresh = true;
     ui.handle(event, view);
     audio.event(event, view);
+    haptics(event);
   }
   game.events.length = 0;
-  if (view.phase === 'result' && night === ENDLESS) {
+  if (view.phase === 'result' && isEndless(night)) {
     survived += view.cleared;
     if (view.passed) {
       // Dawn never comes: the next round starts right where this one ended.
       round++;
+      spent = item === 'nazar' && !view.ward;
       buildRound();
       audio.reset();
       ui.begin(game.view());
       schedule();
       return;
     }
-    fresh = survived > record;
-    if (fresh) savePreference('record', String(record = survived));
+    if (night === DAILY) {
+      const { best, tries } = today();
+      savePreference('daily', [day, Math.max(best, survived), tries + 1].join(':'));
+    } else {
+      fresh = survived > record;
+      if (fresh) savePreference('record', String(record = survived));
+    }
+  }
+  const secret = view.phase === 'result' && night === NIGHTS.length && view.passed && view.complete && startStop === 1 && spotless();
+  if (view.phase === 'result' && night <= NIGHTS.length && view.passed && view.complete && startStop === 1) {
+    clean.add(night);
+    savePreference('clean', [...clean].join(','));
+    if (secret) savePreference('secret', 'true');
   }
   ui.update(view);
   audio.update(view, true);
@@ -216,7 +279,7 @@ function frame(now) {
     quietUntil = performance.now() + 1100;
     if (view.passed && night === NIGHTS.length) {
       audio.story(true);
-      ui.story(night);
+      ui.story(night, secret);
     }
   }
   schedule();

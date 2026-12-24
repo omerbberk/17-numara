@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS, seededRandom } from './stops.js';
 import { TUNING } from './sim.js';
-import { bendWalk, createWalk, headRoom, stalk, stopMotion, WALK_LENGTH } from './framing.js';
+import { bendWalk, createWalk, headRoom, ROAD_DROP, stalk, stopMotion, WALK_LENGTH } from './framing.js';
 
 const palette = {
   kadin: ['#826b60', '#564039', '#c1a58a'],
@@ -76,6 +76,13 @@ function portrait(ctx, art, frame, reverse) {
 }
 
 function walker(ctx, name) {
+  if (name.startsWith('arka-')) {
+    ctx.scale(2, 2);
+    portrait(ctx, name.slice(5), 0, true);
+    ctx.translate(192, 0);
+    portrait(ctx, name.slice(5), 1, true);
+    return;
+  }
   if (name.startsWith('ters-')) {
     ctx.scale(2, 2);
     ctx.translate(0, -22);
@@ -330,9 +337,31 @@ export function createActors(scene, art) {
     }
     return { person, shade, reflection };
   });
+  // Footprints in the snow: only people leave them.
+  const print = document.createElement('canvas');
+  [print.width, print.height] = [32, 24];
+  const mark = print.getContext('2d');
+  mark.fillStyle = '#05090b';
+  for (const [x, y, rx, ry, alpha] of [[16, 9, 9, 7, 0.95], [16, 19, 6.5, 4, 0.95], [16, 12, 12, 10, 0.25]]) {
+    mark.globalAlpha = alpha;
+    mark.beginPath();
+    mark.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    mark.fill();
+  }
+  const printMap = new THREE.CanvasTexture(print);
+  const prints = Array.from({ length: 72 }, () => {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: printMap, transparent: true, depthWrite: false }));
+    sprite.renderOrder = -3;
+    sprite.visible = false;
+    scene.add(sprite);
+    return sprite;
+  });
+  const trails = new Map();
+  let trailStop = '';
   const ground = new THREE.Vector3();
   const projected = new THREE.Vector3();
   const eye = new THREE.Vector3();
+  let snowy = false;
 
   function pose(actor, time) {
     const monster = actor.kind === 'hunter';
@@ -381,17 +410,110 @@ export function createActors(scene, art) {
     slot.reflection.scale.set(width * 0.92, height * 0.32, 1);
     slot.reflection.material.opacity = opacity * light * 0.18;
     slot.reflection.material.color.setHex(0x9fa991);
-    slot.reflection.visible = true;
+    slot.reflection.visible = !snowy;
+  }
+
+  const laneOf = (index, distance) => ((index % 3 - 1) * 0.47 + Math.floor(index / 3) * 0.19) * (0.60 + 0.4 * distance);
+
+  function drawTrails(view, base, camera, walk, reveal) {
+    const key = view.round + '-' + view.stopIndex;
+    if (trailStop !== key && view.phase !== 'road' || !view.snow) {
+      trailStop = key;
+      trails.clear();
+    }
+    if (view.snow && view.phase !== 'road') {
+      for (const actor of view.outside) {
+        if (actor.kind !== 'human') continue;
+        const { distance } = pose(actor, view.time);
+        trails.set(actor.index, { index: actor.index, to: Math.min(distance, trails.get(actor.index)?.to ?? 1) });
+      }
+      for (const [order, rider] of view.departures.entries()) {
+        if (rider.kind === 'human') trails.set('out' + rider.seat, { index: order % 3, to: Math.min(1, (0.25 + rider.age * 2) / WALK_LENGTH), out: true });
+      }
+    }
+    let used = 0;
+    const press = (across, at) => {
+      if (used === prints.length) return;
+      ground.copy(base.threshold).addScaledVector(base.side, across).addScaledVector(base.out, 0.16 + at * WALK_LENGTH);
+      ground.y -= 0.16;
+      projected.copy(ground).project(camera);
+      eye.copy(ground).applyMatrix4(camera.matrixWorldInverse);
+      const scale = bendWalk(walk, -eye.z, projected);
+      const sprite = prints[used++];
+      sprite.position.copy(projected).unproject(camera);
+      sprite.scale.set(0.35 * scale, 0.17 * scale, 1);
+      sprite.material.opacity = 0.86 * reveal;
+      sprite.visible = reveal > 0.01;
+    };
+    for (const trail of trails.values()) {
+      const foot = step => step % 2 ? 0.105 : -0.105;
+      if (trail.out) {
+        for (let step = 0; step < 14 && 0.04 + step * 0.072 < trail.to; step++) {
+          const at = 0.04 + step * 0.072;
+          press(0.035 + Math.max(0, at * WALK_LENGTH - 0.25) * 0.1 + foot(step), at);
+        }
+        continue;
+      }
+      // People come in from along the street, so their track shows beside them and not only behind.
+      const lane = laneOf(trail.index, 1);
+      const flank = trail.index % 2 ? 1 : -1;
+      for (let step = 0; step < 12; step++) press(lane + flank * (0.2 + step * 0.36), 0.97 + step * (trail.index % 3 === 1 ? 0.035 : 0.008) + foot(step) * 0.2);
+      for (let step = 0; step < 14; step++) {
+        const at = 0.96 - step * 0.068;
+        if (at > trail.to + 0.012) press(laneOf(trail.index, at) + foot(step), at);
+      }
+    }
+    for (; used < prints.length; used++) prints[used].visible = false;
+  }
+
+  // The one on the road stands in the headlights, seen through the windshield.
+  function showAhead(slot, view, base, camera) {
+    const { who, art: name, distance, aside, turn } = view.ahead;
+    const back = 'arka-' + name;
+    const alive = who === 'human';
+    const texture = frameMap(who === 'reversed' ? back : name, alive && !aside ? Math.floor(view.time * 1.6) % 2 : aside ? Math.floor(view.time * 7) % 2 : 0);
+    const material = slot.person.material;
+    if (material.map !== texture) {
+      material.map = slot.reflection.material.map = texture;
+      material.needsUpdate = slot.reflection.material.needsUpdate = true;
+    }
+    const height = heights[name] ?? 1.74;
+    ground.copy(camera.position).addScaledVector(base.side, -distance).addScaledVector(base.out, 0.12 + aside * (alive ? 2.4 : 1.7));
+    ground.y = base.threshold.y - ROAD_DROP;
+    const light = Math.min(1.5, 2.1 * Math.exp(-distance * 0.075)) * (alive ? 1 : 0.86);
+    const opacity = THREE.MathUtils.smoothstep(turn, 0.45, 0.85) * (alive ? 1 - aside * 0.9 : Math.max(0, 1 - aside * 2.6));
+    material.opacity = opacity;
+    material.color.setRGB(light * 0.96, light, light * 0.86);
+    slot.person.scale.set(height * 0.5, height, 1);
+    slot.person.position.copy(ground);
+    slot.person.visible = opacity > 0.01;
+    slot.shade.position.copy(ground).addScaledVector(base.side, -0.05);
+    slot.shade.scale.set(height * 0.42, height * 0.10, 1);
+    slot.shade.material.opacity = opacity * 0.85;
+    slot.shade.visible = slot.person.visible;
+    slot.reflection.position.copy(ground).addScaledVector(base.side, -0.07);
+    slot.reflection.scale.set(height * 0.46, height * 0.42, 1);
+    slot.reflection.material.opacity = view.snow ? 0 : opacity * light * 0.17;
+    slot.reflection.material.color.setHex(0x9fa991);
+    slot.reflection.visible = slot.person.visible && !view.snow;
   }
 
   return {
     update(view, base, camera, minTop, lamp, reduced, stop, aperture) {
       let index = 0;
+      if (view.ahead) {
+        for (const sprite of prints) sprite.visible = false;
+        showAhead(slots[index++], view, base, camera);
+        for (; index < slots.length; index++) slots[index].person.visible = slots[index].shade.visible = slots[index].reflection.visible = false;
+        return;
+      }
+      snowy = view.snow;
       const { reveal, shift } = stopMotion(view);
       const painted = createWalk(camera, base, stop, aperture, shift);
       const walk = view.phase === 'road' ? null : painted;
       // Figures met on the road stand on the same low ground, never on the horizon.
       const roadside = createWalk(camera, base, stop, aperture);
+      drawTrails(view, base, camera, painted, reveal);
       for (const actor of view.outside) {
         if (actor.kind === 'hunter' && view.glassHit >= 0) continue;
         const time = view.time + actor.index * 0.14;
@@ -403,13 +525,12 @@ export function createActors(scene, art) {
         const depart = view.phase === 'road' && atWindow ? Math.max(0, view.seconds - 0.9) * 5.5 : 0;
         const intercept = !atWindow ? 0 : view.phase === 'road' ? 1 :
           Math.min(1, view.seconds / TUNING.windowHit) ** 2;
-        const lane = (actor.index % 3 - 1) * 0.47 + Math.floor(actor.index / 3) * 0.19;
         const distance = gait.distance * (1 - intercept);
         const hunter = actor.kind === 'hunter';
         const light = hunter ? 0.72 * (0.32 + 0.85 * (1 - distance)) + view.flash * 1.25 : 0.93 * (0.56 + 0.61 * (1 - distance)) + view.flash * 0.35;
         const arrive = hunter ? Math.min(1, (1 - distance) * 4) : view.phase === 'opening' ? view.door : 1;
         show(slots[index++], actor, {
-          x: lane * (0.60 + 0.4 * distance) + (hunter && !reduced ? view.flash * Math.sin(view.time * 41) * 0.012 : 0) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
+          x: laneOf(actor.index, distance) + (hunter && !reduced ? view.flash * Math.sin(view.time * 41) * 0.012 : 0) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
           depth: 0.16 + distance * WALK_LENGTH + depart - actor.entry * 0.11,
           base, time, light, opacity: arrive * (atWindow ? Math.max(0, 1 - depart * 0.18) : reveal),
           frame: view.phase === 'open' || hunter ? gait.frame : 0,
@@ -433,11 +554,11 @@ export function createActors(scene, art) {
         const artName = !rider.glancing && art.ready(back) ? back : rider.art;
         show(slots[index++], rider, {
           x: 0.035 + elapsed * 0.20, depth: 0.25 + elapsed * 2.0,
-          base, time: rider.age, light: 1.33 - elapsed * 0.12,
+          base, time: rider.age, light: (view.phase === 'dawn' ? 1.33 - elapsed * 0.12 : 0.98 - elapsed * 0.14) * (rider.kind === 'driver' ? 0.26 : 1),
           opacity: 1 - THREE.MathUtils.smoothstep(rider.age, TUNING.dawnWalk - 0.5, TUNING.dawnWalk),
           frame: rider.glancing ? 0 : Math.floor(elapsed * 4.5) % 2,
           bob: reduced || rider.glancing ? 0 : 0.035, walking: !rider.glancing, artName
-        }, camera, minTop, walk);
+        }, camera, minTop, walk ?? painted);
       }
       if (view.omen === 'figure' && index < slots.length) {
         const secondLamp = view.omenTime > 1.17;
@@ -460,6 +581,8 @@ export function createActors(scene, art) {
         shade.material.dispose();
         reflection.material.dispose();
       }
+      for (const sprite of prints) sprite.material.dispose();
+      printMap.dispose();
       shadowMap.dispose();
     }
   };

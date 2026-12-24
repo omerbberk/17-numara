@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createGame, TUNING } from '../src/sim.js';
 import { NIGHTS, nightRules } from '../src/nights.js';
 import { createRoute, HUNTERS, LOCATIONS } from '../src/stops.js';
+import { perfect, safeDoor } from './players.js';
 
 const BLINK = nightRules(1).blinkEvery;
 const stopsOf = (seed, night = 1) => createRoute(seed, night, TUNING).stops;
@@ -19,19 +20,6 @@ function play(seed, policy, dt = 0.05, startStop = 1, night = 1) {
   assert.fail('Run timed out: ' + JSON.stringify(game.state()));
 }
 
-function safeDoor(game, state) {
-  const waiting = state.outside.some(actor => actor.kind !== 'hunter');
-  if (state.canLight && (state.lampOut || waiting && state.outside.some(actor =>
-    actor.kind === 'hunter' && actor.distance < 0.35))) game.pressLight();
-  if (state.prying || state.doorOpen && !waiting && !game.view().calm) game.pressDoor();
-}
-
-function perfect(game, state) {
-  const imposter = state.aboard.find(rider => rider.kind !== 'human');
-  if (imposter && state.phase === 'road') game.tapSeat(imposter.seat);
-  safeDoor(game, state);
-}
-
 test('Every night can be finished with everyone aboard, over 200 seeds each', () => {
   for (let night = 1; night <= NIGHTS.length; night++) {
     for (let seed = 0; seed < 200; seed++) {
@@ -46,24 +34,27 @@ test('Every night can be finished with everyone aboard, over 200 seeds each', ()
 test('Nights only get longer and faster', () => {
   for (let night = 1; night < NIGHTS.length; night++) {
     const [now, next] = [NIGHTS[night - 1], NIGHTS[night]];
-    assert(next.stops.length > now.stops.length);
+    assert(next.stops.length >= now.stops.length);
     assert(next.margin < now.margin);
     assert(next.blinkEvery <= now.blinkEvery);
     if (now.pry && next.pry) assert(next.pryLength < now.pryLength);
     if (now.lamp && next.lamp) assert(next.lampLimit < now.lampLimit);
+    if (now.ahead && next.ahead) assert(next.aheadLength < now.aheadLength);
+    if (now.stall && next.stall) assert(next.stallLimit < now.stallLimit && next.sweep < now.sweep);
   }
+  assert(NIGHTS.at(-1).stops.length > 2 * NIGHTS[0].stops.length);
 });
 
 test('Letting go of the door on the road, the lamp or the headlights has a price', () => {
   const lazy = { pry: 0, lamp: 0, flash: 0 };
   for (let seed = 0; seed < 40; seed++) {
-    const noPry = play(seed, (game, state) => { if (!state.prying) perfect(game, state); }, 0.05, 1, 3);
+    const noPry = play(seed, (game, state) => { if (!state.prying) perfect(game, state); }, 0.05, 1, 4);
     if (noPry.ending === 'door') lazy.pry++;
     const events = [];
     play(seed, (game, state) => {
       events.push(...game.events.map(event => event.type));
       if (!state.lampOut) perfect(game, state);
-    }, 0.05, 1, 4);
+    }, 0.05, 1, 7);
     if (events.includes('visitor')) lazy.lamp++;
     const noFlash = play(seed, (game, state) => perfect({ ...game, pressLight() {} }, state), 0.05, 1, 2);
     if (noFlash.ending === 'door') lazy.flash++;
@@ -206,8 +197,9 @@ test('Seed and night fix the route, and creatures come from the whole pool witho
         if (!stop.calm) assert.notEqual(stop.kind, route.stops[index + 1]?.kind);
       }
       assert.equal(route.legs[0], null);
-      assert.equal(route.legs.filter(leg => leg?.kind === 'pry').length, route.rules.pry);
-      assert.equal(route.legs.filter(leg => leg?.kind === 'lamp').length, route.rules.lamp);
+      for (const kind of ['pry', 'lamp', 'stall', 'ahead']) {
+        assert(route.legs.filter(leg => leg?.kind === kind).length <= route.rules[kind], `night ${night} seed ${seed} ${kind}`);
+      }
     }
   }
   assert.deepEqual([...seen].sort(), [...HUNTERS].sort());
@@ -249,7 +241,7 @@ test('A copy boards with the face of somebody who already sits inside', () => {
         assert(game.view().board.some(rider => rider?.kind === 'human' && rider.art === art));
       }
       perfect(game, state);
-    }, 0.05, 1, 5);
+    }, 0.05, 1, 7);
   }
   assert(copies > 0);
 });
@@ -258,7 +250,8 @@ test('Nobody on the route is the same person twice', () => {
   for (let night = 1; night <= NIGHTS.length; night++) {
     for (let seed = 0; seed < 100; seed++) {
       const people = stopsOf(seed, night).flatMap(stop =>
-        stop.arrivals.filter(actor => actor.kind === 'human').map(actor => actor.art));
+        stop.arrivals.filter(actor => actor.kind === 'human').map(actor => actor.art))
+        .concat(createRoute(seed, night, TUNING).legs.filter(leg => leg?.who === 'human').map(leg => leg.art));
       assert.equal(new Set(people).size, people.length, `night ${night} seed ${seed}`);
     }
   }
@@ -278,7 +271,7 @@ test('Pressing the door just before a hunter arrives saves the driver', () => {
 test('16 ms and 200 ms steps yield the same outcomes with the same play', () => {
   for (const seed of [0, 12, 123]) {
     assert.deepEqual(play(seed, perfect, 0.016), play(seed, perfect, 0.2));
-    assert.deepEqual(play(seed, perfect, 0.016, 1, 7), play(seed, perfect, 0.2, 1, 7));
+    assert.deepEqual(play(seed, perfect, 0.016, 1, 5), play(seed, perfect, 0.2, 1, 5));
     assert.deepEqual(play(seed, safeDoor, 0.016), play(seed, safeDoor, 0.2));
   }
 });

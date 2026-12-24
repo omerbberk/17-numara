@@ -11,6 +11,9 @@ export function createAudio(muted) {
   let motorFilter;
   let nextBeat = 0;
   let impactAtStop = -1;
+  let output;
+  let nextNote = 0;
+  let note = 0;
   const effects = new Set();
 
   function filter(type, frequency, q = 0.7) {
@@ -58,6 +61,23 @@ export function createAudio(muted) {
     if (!document.hidden && context.state !== 'running') context.resume().catch(() => {});
   }
 
+  // Places everything `play` starts around the driver's head: +x is the door, +z the seats behind.
+  function from(x, y, z, play) {
+    const panner = context.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.rolloffFactor = 0;
+    panner.positionX.value = x;
+    panner.positionY.value = y;
+    panner.positionZ.value = z;
+    panner.connect(master);
+    output = { node: panner, playing: 0 };
+    play();
+    output = null;
+  }
+  const atDoor = play => from(1, -0.1, -0.15, play);
+  const onRoad = play => from(0.1, 0, -1, play);
+  const atSeat = (seat, play) => seat >= 0 ? from((seat % 3 - 1) * 0.75, 0, 0.7 + Math.floor(seat / 3) * 0.35, play) : atDoor(play);
+
   function envelope(source, tone, gain, length, delay = 0, hold = 0) {
     const startTime = context.currentTime + delay;
     const volume = context.createGain();
@@ -65,12 +85,15 @@ export function createAudio(muted) {
     volume.gain.exponentialRampToValueAtTime(gain, startTime + 0.012);
     if (hold) volume.gain.setValueAtTime(gain, startTime + hold);
     volume.gain.exponentialRampToValueAtTime(0.0001, startTime + length);
-    source.connect(tone).connect(volume).connect(master);
+    const place = output;
+    if (place) place.playing++;
+    source.connect(tone).connect(volume).connect(place?.node ?? master);
     effects.add(source);
     source.onended = () => {
       source.disconnect();
       tone.disconnect();
       volume.disconnect();
+      if (place && --place.playing === 0) place.node.disconnect();
       effects.delete(source);
     };
     source.start(startTime);
@@ -128,6 +151,31 @@ export function createAudio(muted) {
     else tone(1240, 1235, 0.11, 0.075, 'sine', end + 0.04, 0.07);
   }
 
+  // A short tune for the old cassette, made up for this game: [semitones, beats].
+  const tune = [[0, 2], [1, 1], [4, 1], [5, 2], [4, 1], [1, 1], [0, 3], [null, 1], [5, 1], [7, 1], [8, 2], [7, 1], [5, 1],
+    [4, 1], [5, 1], [1, 3], [null, 1], [8, 1], [7, 1], [5, 1], [4, 1], [1, 2], [0, 1], [-2, 1], [0, 4], [null, 2]];
+
+  function playTape(warp, time) {
+    if (time < nextNote) return;
+    const [step, beats] = tune[note++ % tune.length];
+    const length = beats * 0.29 * (1 + warp * 0.9);
+    nextNote = time + length;
+    if (step === null) return;
+    const pitch = 294 * 2 ** (step / 12) * (1 - warp * (0.10 + 0.16 * Math.abs(Math.sin(note * 2.7))));
+    from(0.25, -0.35, -0.8, () => {
+      tone(pitch, pitch * (1 - warp * 0.22), length * 1.15, 0.05 + warp * 0.035, 'triangle', 0, length * 0.35);
+      tone(pitch * 2.01, pitch * (2 - warp * 0.7), length * 0.7, 0.013 + warp * 0.012, 'sawtooth');
+      if (warp > 0.3) air(length, 0.035 * warp, 900);
+    });
+  }
+
+  function crank(beats) {
+    for (let index = 0; index < beats; index++) {
+      tone(104, 71, 0.075, 0.24, 'sawtooth', index * 0.092);
+      air(0.05, 0.07, 1300, 'bandpass', index * 0.092);
+    }
+  }
+
   function coin() {
     tone(2310, 1710, 0.18, 0.12, 'sine');
     tone(3850, 2610, 0.16, 0.085, 'sine', 0.052);
@@ -145,21 +193,23 @@ export function createAudio(muted) {
     },
     reset() {
       for (const source of effects) source.stop();
-      nextBeat = 0;
+      nextBeat = nextNote = note = 0;
       impactAtStop = -1;
     },
     update(view, active) {
       if (!context || context.state !== 'running') return;
-      const driving = view.phase === 'road' && !view.braking;
+      const driving = view.moving;
+      const dead = Boolean(view.stall && !view.stall.done);
       const outside = view.phase !== 'strike' && view.phase !== 'result';
       const now = context.currentTime;
       const silent = view.hush || view.calm;
       const breathing = view.omen === 'breath';
       motor.frequency.setTargetAtTime((driving ? 37 + Math.sin(view.time * 1.3) * 2 : 29) - view.danger * 8, now, 0.15);
       motorFilter.frequency.setTargetAtTime(119 - view.danger * 50, now, 0.16);
-      engine.gain.setTargetAtTime(active && outside ? silent ? 0.012 : driving ? 0.105 : 0.063 : 0, now, 0.13);
-      roadNoise.gain.setTargetAtTime(active && outside ? silent ? 0.004 : 0.028 + view.door * 0.038 : 0, now, 0.16);
+      engine.gain.setTargetAtTime(active && outside && !dead ? silent ? 0.012 : driving ? 0.105 : 0.063 : 0, now, 0.13);
+      roadNoise.gain.setTargetAtTime(active && outside ? dead ? 0.013 : silent ? 0.004 : (0.028 + view.door * 0.038) * (view.snow ? 0.3 : 1) : 0, now, 0.16);
       radio.gain.setTargetAtTime(active && outside && !silent && !view.dark && !view.lampOut && !breathing ? 0.024 : 0, now, 0.08);
+      if (view.tape >= 0 && active && outside && !muted) playTape(view.tape, view.time);
       if (view.heartbeat && outside && !muted && !view.hush && view.time >= nextBeat) {
         nextBeat = view.time + 0.76;
         tone(63, 37, 0.16, 0.24);
@@ -174,30 +224,36 @@ export function createAudio(muted) {
           break;
         case 'opening':
         case 'closing':
-          air(event.type === 'opening' ? TUNING.opening : TUNING.closing, 0.20, 1450);
-          tone(87, 45, 0.16, 0.1, 'triangle', 0.20);
+          atDoor(() => {
+            air(event.type === 'opening' ? TUNING.opening : TUNING.closing, 0.24, 1450);
+            tone(87, 45, 0.16, 0.12, 'triangle', 0.20);
+          });
           break;
         case 'radio':
-          dispatch(event);
+          from(0.2, -0.4, -0.8, () => dispatch(event));
           break;
         case 'speak':
-          speak(event);
+          atSeat(event.seat ?? -1, () => speak(event));
           break;
         case 'board':
         case 'hand':
-          coin();
+          from(0.7, -0.2, 0.6, coin);
           break;
         case 'footstep':
         case 'alight':
           if (view.hush) break;
-          air(0.15, 0.096, 380);
-          tone(61, 35, 0.11, 0.068);
+          atDoor(() => {
+            air(view.snow ? 0.19 : 0.15, view.snow ? 0.15 : 0.12, view.snow ? 1900 : 380);
+            tone(61, 35, 0.11, 0.085);
+          });
           break;
         case 'window':
           if (impactAtStop !== view.stopIndex && view.phase !== 'strike') {
             impactAtStop = view.stopIndex;
-            tone(172, 54, 0.19, 0.36, 'triangle');
-            air(0.14, 0.22, 1620);
+            atDoor(() => {
+              tone(172, 54, 0.19, 0.42, 'triangle');
+              air(0.14, 0.26, 1620);
+            });
           }
           break;
         case 'blink':
@@ -206,18 +262,24 @@ export function createAudio(muted) {
           tone(113, 49, 0.13, 0.10, 'triangle');
           break;
         case 'eject':
-          air(TUNING.ejectLength, 0.19, 620);
-          tone(129, 34, 0.42, 0.16, 'triangle');
+          from(0.5, 0, 0.8, () => {
+            air(TUNING.ejectLength, 0.22, 620);
+            tone(129, 34, 0.42, 0.19, 'triangle');
+          });
           break;
         case 'pry':
           // Metal groans for as long as the leaf is being pulled.
-          tone(92, 151, 2.1, 0.17, 'sawtooth');
-          tone(311, 407, 1.7, 0.055, 'triangle', 0.18);
-          air(1.9, 0.13, 740, 'bandpass', 0.05);
+          atDoor(() => {
+            tone(92, 151, 2.1, 0.20, 'sawtooth');
+            tone(311, 407, 1.7, 0.065, 'triangle', 0.18);
+            air(1.9, 0.16, 740, 'bandpass', 0.05);
+          });
           break;
         case 'slam':
-          tone(148, 41, 0.24, 0.44, 'triangle');
-          air(0.17, 0.30, 980);
+          atDoor(() => {
+            tone(148, 41, 0.24, 0.50, 'triangle');
+            air(0.17, 0.34, 980);
+          });
           break;
         case 'flash':
           tone(1480, 620, 0.06, 0.10, 'square');
@@ -237,9 +299,80 @@ export function createAudio(muted) {
         case 'breath':
         case 'visitor':
           if (!view.hush) {
-            air(0.83, 0.16, 650, 'bandpass', 0.34);
-            air(0.54, 0.12, 1250, 'bandpass', 0.61);
+            // Right behind the driver's ear.
+            from(-0.25, 0, 1, () => {
+              air(0.83, 0.20, 650, 'bandpass', 0.34);
+              air(0.54, 0.15, 1250, 'bandpass', 0.61);
+            });
           }
+          break;
+        case 'bell':
+          from(0.1, 0.5, 0.9, () => {
+            for (const delay of [0, 0.27]) {
+              tone(1865, 1850, 0.55, 0.15, 'sine', delay);
+              tone(4120, 4060, 0.22, 0.05, 'sine', delay);
+            }
+          });
+          break;
+        case 'missed':
+        case 'slipped':
+          from(0, 0, 1, () => {
+            tone(96, 39, 1.3, 0.22, 'triangle');
+            air(0.9, 0.10, 520, 'bandpass', 0.1);
+          });
+          break;
+        case 'ahead':
+          onRoad(() => {
+            tone(233, 220, 0.75, 0.12, 'sawtooth');
+            tone(247, 233, 0.75, 0.12, 'sawtooth');
+            air(0.5, 0.14, 900);
+          });
+          break;
+        case 'stopFor':
+          onRoad(() => {
+            tone(1720, 860, 0.55, 0.07, 'sawtooth');
+            air(0.6, 0.24, 2100);
+          });
+          break;
+        case 'horn':
+          onRoad(() => {
+            for (const pitch of [392, 494]) tone(pitch, pitch * 0.985, 0.62, 0.15, 'sawtooth', 0, 0.46);
+          });
+          break;
+        case 'passedBy':
+          from(0.8, 0, 0.5, () => murmur(168, 9, 3, 0.15, 0.25));
+          break;
+        case 'stall':
+          tone(82, 21, 1.25, 0.34, 'sawtooth');
+          air(0.5, 0.12, 300, 'bandpass', 0.7);
+          break;
+        case 'crank':
+          crank(5);
+          break;
+        case 'started':
+          crank(3);
+          tone(38, 92, 0.75, 0.34, 'sawtooth', 0.27);
+          break;
+        case 'knock':
+          // It feels its way along the glass, from the far side to the door.
+          from(event.near * 2 - 1, 0.1, -0.75 + event.near * 0.55, () => {
+            for (const delay of [0, 0.21]) {
+              tone(214, 118, 0.11, 0.17 + event.near * 0.17, 'triangle', delay);
+              air(0.05, 0.09 + event.near * 0.07, 1500, 'bandpass', delay);
+            }
+          });
+          break;
+        case 'ward':
+          tone(2950, 1330, 0.20, 0.20, 'square');
+          for (const [index, pitch] of [4300, 3650, 5100].entries()) tone(pitch, pitch * 0.7, 0.26, 0.09, 'sine', 0.05 + index * 0.06);
+          air(0.35, 0.22, 4200, 'highpass', 0.02);
+          tone(120, 45, 0.5, 0.26, 'triangle');
+          break;
+        case 'driver':
+          from(0.2, -0.4, -0.8, () => {
+            air(0.07, 0.15, 2100);
+            tone(1240, 1235, 0.11, 0.075, 'sine', 0.3, 0.07);
+          });
           break;
         case 'reveal': {
           // The catch must stay the loudest moment, and phone speakers drop the low hit.

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, TUNING } from '../src/sim.js';
-import { ENDLESS, NIGHTS, nightRules } from '../src/nights.js';
+import { DAILY, ENDLESS, NIGHTS, nightRules } from '../src/nights.js';
 import { createRoute, HUNTERS, WALKERS } from '../src/stops.js';
 import { stalk } from '../src/framing.js';
 import { strings } from '../src/strings.js';
+import { perfect } from './players.js';
 
 const nights = [...NIGHTS.keys()].map(index => index + 1);
 const route = (seed, night, round) => createRoute(seed, night, TUNING, round);
@@ -29,15 +30,6 @@ function run(options, policy, limit = 260) {
     game.step(0.05);
   }
   return { ...game.state(), log };
-}
-
-function perfect(game, state) {
-  const imposter = state.aboard.find(rider => rider.kind !== 'human');
-  if (imposter && state.phase === 'road') game.tapSeat(imposter.seat);
-  const waiting = state.outside.some(actor => actor.kind !== 'hunter');
-  if (state.canLight && (state.lampOut || waiting && state.outside.some(actor =>
-    actor.kind === 'hunter' && actor.distance < 0.35))) game.pressLight();
-  if (state.prying || state.doorOpen && !waiting && !game.view().calm) game.pressDoor();
 }
 
 test('Every creature of every night crosses the road without a jump, frame by frame', () => {
@@ -114,14 +106,14 @@ test('Hortlak pries at the door on the road after it was shut in its face', () =
   assert(held > 0);
 });
 
-test('The dispatcher tells the truth for five nights, then somebody else joins in', () => {
+test('The dispatcher tells the truth for eight nights, then somebody else joins in', () => {
   for (const night of [...nights, ENDLESS]) {
     for (let seed = 0; seed < 60; seed++) {
       const { calls, stops, legs, rules } = route(seed, night);
       const spoken = calls.filter(Boolean);
       const lies = spoken.filter(call => call.lie).length;
       assert.equal(lies, Math.min(rules.lies ?? 0, spoken.length));
-      if (night < 6) assert.equal(lies, 0);
+      if (night < 9) assert.equal(lies, 0);
       else assert(spoken[0].lie && lies < spoken.length, 'both voices are heard');
       calls.forEach((call, index) => {
         if (!call) return;
@@ -188,6 +180,6 @@ test('Every creature, clue, voice and place has its words in both languages', ()
     for (const name of [...HUNTERS, 'absent', 'reversed', 'copy']) assert.equal(copy.beings[name].length, 3);
     for (const art of WALKERS) assert.equal(copy.lines[art].length, 2);
     assert.equal(copy.story.length, NIGHTS.length);
-    assert.equal(copy.nightRules.length, ENDLESS);
+    assert.equal(copy.nightRules.length, DAILY);
   }
 });

@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from 'three';
+import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 
 const aim = new Vector3();
 const projection = new Vector3();
@@ -23,6 +23,33 @@ export function frameDoor(camera, frame, portrait, shake = 0) {
   projection.project(camera);
   camera.projectionMatrix.elements[8] = projection.x - (portrait ? 0.035 : 0.465);
   camera.projectionMatrix.elements[9] = projection.y + (portrait ? 0.22 : 0.09);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+
+const frontAim = new Vector3();
+const frontTurn = new Quaternion();
+const level = new Matrix4();
+const up = new Vector3(0, 1, 0);
+export const ROAD_DROP = 0.42;
+
+// Turns the driver's head from the door to the windshield; `turn` runs from 0 to 1.
+export function faceRoad(camera, frame, portrait, turn) {
+  if (turn <= 0) return;
+  const amount = MathUtils.smoothstep(turn, 0, 1);
+  const { elements } = camera.projectionMatrix;
+  const [shiftX, shiftY] = [elements[8], elements[9]];
+  frontAim.copy(frame.driver).addScaledVector(frame.out, portrait ? 0.35 : 0.25).addScaledVector(frame.side, portrait ? 0.55 : 0.45);
+  camera.position.lerp(frontAim, amount);
+  // The horizon stays level so the drawn road and the figure on it agree.
+  projection.set(0, 0, 0);
+  aim.copy(frame.side).negate();
+  frontTurn.setFromRotationMatrix(level.lookAt(projection, aim, up));
+  camera.quaternion.slerp(frontTurn, amount);
+  camera.fov = MathUtils.lerp(camera.fov, portrait ? 72 : 60, amount);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  camera.projectionMatrix.elements[8] = MathUtils.lerp(shiftX, portrait ? 0 : -0.46, amount);
+  camera.projectionMatrix.elements[9] = MathUtils.lerp(shiftY, portrait ? 0.08 : 0.05, amount);
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
@@ -62,6 +89,10 @@ const stopGround = {
 const heightAboveEye = 1.17;
 const walkNear = 0.16;
 export const WALK_LENGTH = 8.7;
+
+export function stopHorizon(stop) {
+  return (stopGround[stop] ?? stopGround.garaj).horizon;
+}
 
 export function stopCrop(stop) {
   return stopCrops[stop] ?? stopCrops.garaj;

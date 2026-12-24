@@ -12,6 +12,10 @@ export const TUNING = Object.freeze({
   mirrorGrace: 0.75, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15, dawnWalk: 2.7, dawnGlance: 1.25, dawnGlanceEnd: 1.93,
   windowRide: 1, windowFade: 0.48,
   quietLead: 1.45, omenStart: 1.1, omenLength: 2.35,
+  bellStart: 1.5, alightAt: Object.freeze({ inen: 2.4, telas: 4.2, aktarma: 1.8 }), alightWalk: 2.7,
+  aheadStart: 2.1, aheadGuard: 0.4, aheadAfter: 1.15, aheadTurn: 0.32,
+  stallStart: 2, stallJam: 0.55, stallFlood: 0.9, stallGrip: 0.24, stallAfter: 0.5, knockEvery: 1.35,
+  wardLength: 1.1, torchFlashes: 2,
   footstepEvery: 0.46, windowHit: 0.35, windowRelease: 2.1, ejectionVisible: 2, cameraShake: 0.28
 });
 
@@ -30,7 +34,9 @@ function along(path, time) {
   return path.at(-1)[1];
 }
 
-export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {}) {
+export const ITEMS = Object.freeze(['fener', 'kaset', 'nazar']);
+
+export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item = null, spent = false, before = 0, reunion = false } = {}) {
   const { rules, legs, calls, stops: route } = createRoute(seed, night, TUNING, round);
   const first = Math.max(0, Math.min(route.length - 1, Math.trunc(startStop) - 1 || 0));
   const board = Array(9).fill(null);
@@ -48,7 +54,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
   const said = [];
   const losses = [];
   const humansPossible = route.slice(first).reduce((sum, stop) =>
-    sum + stop.arrivals.filter(actor => actor.kind === 'human').length, 0);
+    sum + stop.arrivals.filter(actor => actor.kind === 'human').length, 0) +
+    legs.slice(first + 1).filter(leg => leg?.who === 'human').length;
   let stopIndex = first;
   let phase = first === 0 ? 'road' : 'approach';
   let tick = 0;
@@ -67,7 +74,14 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
   let forsaken = null;
   let clinging = null;
   let cleared = 0;
-  let flashes = rules.flashes;
+  const maxFlashes = rules.flashes + (item === 'fener' ? TUNING.torchFlashes : 0);
+  let flashes = maxFlashes;
+  let ward = item === 'nazar' && !spent;
+  let wardAt = -Infinity;
+  // Interludes on the road run on their own clock, so nothing else happens meanwhile.
+  let bell = null;
+  let ahead = null;
+  let stall = null;
   let litFrom = -Infinity;
   let prying = null;
   let slammed = null;
@@ -98,9 +112,20 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     losses[index] = (losses[index] ?? 0) + 1;
   }
 
+  // The glass bead cracks once instead of its owner.
+  function guarded() {
+    if (!ward) return false;
+    ward = false;
+    wardAt = tick;
+    shakeAt = tick;
+    emit('ward');
+    return true;
+  }
+
   function fail(kind, art, culprit) {
     ending = kind;
     face = art;
+    ahead = stall = null;
     switchTo('strike');
     emit('caught', { kind, culprit });
   }
@@ -122,7 +147,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     // A seat denied to a person does not stay empty.
     if (forsaken) boardActor({ kind: 'absent', art: forsaken });
     forsaken = null;
-    prying = slammed = lampOut = null;
+    prying = slammed = lampOut = bell = null;
     cleared++;
     clinging = rules.pry && platform.some(actor => actor.art === 'hortlak' && actor.kind === 'hunter' && actor.near) ? 'hortlak' : null;
     roadDuration = stopIndex === route.length - 1 ? TUNING.roadFinal :
@@ -131,6 +156,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
   }
 
   function pressDoor() {
+    if (stall) return turnKey();
+    if (ahead) return stopFor();
     if (phase === 'road' && prying) {
       slammed = { from: elapsed, gap: pryGap(), art: prying.art };
       prying = null;
@@ -156,6 +183,13 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
         }
       }
     }
+    if (alighting()) {
+      // Whoever is kept from getting off is not the same afterwards.
+      const seat = board.indexOf(bell.rider);
+      board[seat] = { ...bell.rider, kind: 'absent' };
+      recordLoss(stopIndex);
+      emit('missed');
+    }
     switchTo('closing');
     if (left) emit('left', { left });
     return true;
@@ -172,7 +206,110 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
   const lurking = () => phase === 'open' && platform.find(actor =>
     actor.kind === 'hunter' && actor.status === 'waiting' && elapsed >= actor.delayTick);
 
+  // A rider who rang and is still inside.
+  const alighting = () => Boolean(bell?.rider && board.includes(bell.rider));
+
+  const aheadOpen = () => Boolean(ahead && !ahead.outcome && ahead.time >= roundTick(TUNING.aheadGuard));
+
+  function settle(outcome) {
+    ahead.outcome = outcome;
+    ahead.settled = ahead.time;
+  }
+
+  function stopFor() {
+    if (!aheadOpen()) return false;
+    settle('stop');
+    shakeAt = tick;
+    emit('stopFor', { who: ahead.who });
+    return true;
+  }
+
+  function honk() {
+    if (!aheadOpen()) return false;
+    settle('horn');
+    emit('horn', { who: ahead.who });
+    if (ahead.who === 'human') {
+      recordLoss(stopIndex);
+      emit('passedBy');
+    }
+    return true;
+  }
+
+  function aheadTick() {
+    ahead.time++;
+    if (!ahead.outcome) {
+      if (ahead.time < roundTick(rules.aheadLength)) return;
+      if (ahead.who === 'hunter') {
+        if (!guarded()) return fail('late', 'yuz-' + ahead.art, ahead.art);
+        settle('horn');
+      } else {
+        settle('late');
+        shakeAt = tick;
+        if (ahead.who === 'human') {
+          recordLoss(stopIndex);
+          emit('passedBy');
+        }
+      }
+      return;
+    }
+    const after = ahead.time - ahead.settled;
+    // Stopping for something that is not a person ends right there.
+    if (ahead.outcome === 'stop' && ahead.who === 'hunter' && after >= roundTick(0.3)) {
+      if (!guarded()) return fail('road', 'yuz-' + ahead.art, ahead.art);
+      ahead.outcome = 'horn';
+    }
+    if (after < roundTick(TUNING.aheadAfter)) return;
+    const { who, art, outcome } = ahead;
+    ahead = null;
+    if (who === 'human' && outcome === 'stop') {
+      const rider = boardActor({ kind: 'human', art });
+      if (rider) speak(rider);
+    }
+    if (who === 'reversed' && outcome !== 'horn') {
+      boardActor({ kind: 'reversed', art });
+      emit('slipped');
+    }
+  }
+
+  // The key only catches while the needle is in the green; pumping it floods the engine.
+  const zoneStart = () => 0.52 + random() * 0.2;
+  function turnKey() {
+    if (stall.done || stall.jam > 0) return false;
+    const needle = stall.sweep / roundTick(rules.sweep);
+    if (needle >= stall.zone && needle <= stall.zone + TUNING.stallGrip) {
+      stall.done = 1;
+      emit('started');
+    } else {
+      stall.jam = roundTick(TUNING.stallJam);
+      stall.sweep = 0;
+      stall.time += roundTick(TUNING.stallFlood);
+      stall.zone = zoneStart();
+      emit('crank');
+    }
+    return true;
+  }
+
+  function stallTick() {
+    if (stall.done) {
+      if (++stall.done > roundTick(TUNING.stallAfter)) stall = null;
+      return;
+    }
+    stall.time++;
+    if (stall.jam > 0) stall.jam--;
+    else if (++stall.sweep > roundTick(rules.sweep)) stall.sweep = 0;
+    if (stall.time >= stall.knock) {
+      stall.knock += roundTick(TUNING.knockEvery);
+      emit('knock', { near: clamp(stall.time / roundTick(rules.stallLimit)) });
+    }
+    if (stall.time >= roundTick(rules.stallLimit)) {
+      if (guarded()) stall.done = 1;
+      else fail('stall', 'yuz-' + stall.art, stall.art);
+    }
+  }
+
   function canLight() {
+    if (ahead) return aheadOpen();
+    if (stall) return false;
     if (phase === 'road') return Boolean(lampOut);
     const hunter = lurking();
     return Boolean(hunter && !fearless(hunter) && flashes > 0 && !lit());
@@ -180,6 +317,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
 
   function pressLight() {
     if (!canLight()) return false;
+    if (ahead) return honk();
     if (phase === 'road') {
       lampOut = null;
       emit('lampOn');
@@ -192,7 +330,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
   }
 
   function tapSeat(index) {
-    if (!['road', 'approach', 'opening', 'open', 'closing'].includes(phase) || tick < holdUntil) return false;
+    if (!['road', 'approach', 'opening', 'open', 'closing'].includes(phase) || tick < holdUntil || ahead) return false;
     const recent = movedFrom[index];
     const movedSeat = recent && tick - recent.tick <= roundTick(TUNING.mirrorGrace)
       ? board.indexOf(recent.rider) : -1;
@@ -215,12 +353,12 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
   function speak(rider) {
     if (rider.kind === 'human') {
       said.push({ voice: rider.art, line: Math.floor(tongue() * 2) });
-      emit('speak', { ...said.at(-1), echo: false });
+      emit('speak', { ...said.at(-1), echo: false, seat: board.indexOf(rider) });
       return;
     }
     const heard = rider.kind === 'copy' ? said.find(({ voice }) => voice === rider.art) : null;
     const line = heard ?? said[Math.floor(tongue() * said.length)];
-    if (line) emit('speak', { ...line, echo: true });
+    if (line) emit('speak', { ...line, echo: true, seat: board.indexOf(rider) });
   }
 
   function boardActor(actor) {
@@ -255,6 +393,12 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
       const rider = board[index];
       if (!rider || rider.kind === 'human') continue;
       if (index < 3) {
+        if (guarded()) {
+          board[index] = null;
+          count--;
+          ejections = [{ ...rider, tick }];
+          continue;
+        }
         fail('mirror', 'yuz-yok', rider.kind);
         return;
       }
@@ -273,7 +417,18 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     }
   }
 
+  function letOff() {
+    const { rider } = bell;
+    board[board.indexOf(rider)] = null;
+    count--;
+    humansHome++;
+    departures.push({ ...rider, tick, last: false });
+    bell.rider = null;
+    emit('alight', { early: true });
+  }
+
   function walkTick() {
+    if (alighting() && elapsed >= bell.alightTick) letOff();
     for (const actor of platform) {
       if (actor.kind === 'hunter') {
         if (elapsed === Math.max(1, actor.delayTick)) emit('meet', { art: actor.art });
@@ -281,11 +436,16 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
         if (lit() && !fearless(actor) && elapsed >= actor.delayTick) actor.held++;
       }
       if (night > 1 && actor.kind === 'hunter' && elapsed === actor.delayTick &&
-          platform.some(other => other.kind !== 'hunter' && other.status === 'waiting' && other.arrivalTick > actor.arrivalTick)) {
+          (alighting() && bell.alightTick > actor.arrivalTick ||
+            platform.some(other => other.kind !== 'hunter' && other.status === 'waiting' && other.arrivalTick > actor.arrivalTick))) {
         emit('overtake');
       }
       if (actor.status !== 'waiting' || clock(actor) < actor.arrivalTick) continue;
       if (actor.kind === 'hunter') {
+        if (guarded()) {
+          actor.status = 'warded';
+          continue;
+        }
         fail('door', 'yuz-' + actor.art, actor.art);
         return;
       }
@@ -301,14 +461,37 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     }
   }
 
+  function ringBell() {
+    const stop = initialRoad ? null : route[stopIndex + 1];
+    if (!stop?.bell || elapsed !== roundTick(TUNING.bellStart)) return;
+    // Whoever has been aboard the longest gets off; without anybody to stand up it is not a person ringing.
+    const rider = stop.bell.alightAt ? board.filter(rider => rider?.kind === 'human').sort((a, b) => a.origin - b.origin)[0] ?? null : null;
+    bell = { rider, real: Boolean(rider), alightTick: ceilTick(stop.bell.alightAt), rung: tick };
+    emit('bell', { real: bell.real });
+  }
+
   function roadEvent() {
+    ringBell();
     const event = legEvent();
+    if (event?.kind === 'ahead' && elapsed === roundTick(TUNING.aheadStart)) {
+      ahead = { who: event.who, art: event.art, time: 0, outcome: null, settled: 0 };
+      emit('ahead', { who: event.who, art: event.art });
+    }
+    if (event?.kind === 'stall' && elapsed === roundTick(TUNING.stallStart)) {
+      stall = { art: event.art, time: 0, sweep: 0, jam: 0, zone: zoneStart(), knock: roundTick(1.2), done: 0 };
+      emit('stall', { art: event.art });
+    }
     if (event?.kind === 'pry') {
       if (elapsed === roundTick(TUNING.pryStart)) {
         prying = { from: elapsed, art: event.art };
         emit('pry', { art: event.art });
       }
-      if (prying && elapsed - prying.from >= roundTick(rules.pryLength)) fail('door', 'yuz-' + event.art, event.art);
+      if (prying && elapsed - prying.from >= roundTick(rules.pryLength)) {
+        if (guarded()) {
+          slammed = { from: elapsed, gap: 1, art: prying.art };
+          prying = null;
+        } else fail('door', 'yuz-' + event.art, event.art);
+      }
     }
     if (event?.kind === 'lamp') {
       if (elapsed === roundTick(TUNING.lampStart)) {
@@ -329,12 +512,18 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     if (tick === handAt && phase === 'road' && board.some(rider => rider?.kind === 'absent')) emit('hand');
     if (tick < holdUntil) return;
     if (doorQueued) pressDoor();
+    if (ahead || stall) {
+      if (ahead) aheadTick();
+      else stallTick();
+      return;
+    }
     elapsed++;
     switch (phase) {
       case 'road':
         if (elapsed === roundTick(TUNING.omenStart) && omens[roadLeg()] === 'breath') emit('breath');
         if (elapsed === roundTick(TUNING.radioStart) && calls[roadLeg()]) emit('radio', calls[roadLeg()]);
         roadEvent();
+        if (ahead || stall) break;
         if (phase === 'road' && elapsed % roundTick(rules.blinkEvery) === 0 &&
           board.some(rider => rider && rider.kind !== 'human')) blink();
         if (phase !== 'road' || elapsed < roundTick(roadDuration)) break;
@@ -369,16 +558,22 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
       case 'dawn':
         if (elapsed >= nextUnload) {
           const seat = board.findIndex(rider => rider?.kind === 'human');
-          if (seat < 0) {
+          if (seat < 0 && reunion && complete()) {
+            // Everybody is home, and one more figure gets off after them.
+            reunion = false;
+            departures.push({ kind: 'driver', art: 'bekci', tick, last: true });
+            nextUnload += roundTick(TUNING.dawnWalk);
+            emit('driver');
+          } else if (seat < 0) {
             ending = 'home';
             switchTo('result');
           } else {
             const last = count === 1;
-            departures.push({ ...board[seat], tick, last });
+            departures.push({ ...board[seat], tick, last: last && !(reunion && complete()) });
             board[seat] = null;
             count--;
             humansHome++;
-            nextUnload += roundTick(last ? TUNING.dawnWalk : TUNING.unloadEvery);
+            nextUnload += roundTick(last ? reunion && complete() ? 1.6 : TUNING.dawnWalk : TUNING.unloadEvery);
             emit('alight');
           }
         }
@@ -409,17 +604,52 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     for (let index = 0; index < steps && phase !== 'result'; index++) update();
   }
 
+  // Nobody lost on the way: everyone is either home already or still aboard.
+  const complete = () => !losses.some(Boolean) && humansHome + board.filter(rider => rider?.kind === 'human').length === humansPossible;
   const passed = () => ending === 'home' && humansHome > 0 && humansHome * 2 >= humansPossible;
 
   function state() {
     return {
-      night, round, cleared, stops: route.length, passed: passed(), flashes, canLight: canLight(), lampOut: Boolean(lampOut), prying: Boolean(prying),
+      night, round, cleared, stops: route.length, passed: passed(), complete: complete(), flashes, canLight: canLight(), lampOut: Boolean(lampOut), prying: Boolean(prying),
+      alighting: alighting(), bell: bell ? { real: bell.real } : null, ahead: aheadOpen() ? { who: ahead.who } : null, stall: stallView(), ward,
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count,
       aboard: board.flatMap((rider, seat) => rider ? [{ seat, kind: rider.kind }] : []),
       outside: platform.filter(actor => actor.status === 'waiting').map(actor =>
         ({ kind: actor.kind, distance: Math.max(0, distance(actor)) })),
       doorOpen: phase === 'open' || (phase === 'dawn' && elapsed >= roundTick(TUNING.opening)), humansPossible, humansHome, ending
     };
+  }
+
+  function stallView() {
+    if (!stall) return null;
+    return {
+      art: stall.art, needle: stall.sweep / roundTick(rules.sweep), from: stall.zone, to: stall.zone + TUNING.stallGrip,
+      jam: stall.jam > 0, done: Boolean(stall.done), gap: clamp(stall.time / roundTick(rules.stallLimit)), time: stall.time * TUNING.fixedStep
+    };
+  }
+
+  // The stranger comes closer while the minibus rolls, and slips past it once the horn sounds.
+  function aheadView() {
+    if (!ahead) return null;
+    const { who, art, outcome, settled, time } = ahead;
+    const near = at => 15 - 11 * clamp(at / roundTick(rules.aheadLength)) ** 1.25;
+    const after = outcome ? (time - settled) / roundTick(TUNING.aheadAfter) : 0;
+    const distance = near(outcome ? settled : time);
+    return {
+      who, art, outcome, after, time: time * TUNING.fixedStep, gap: clamp(time / roundTick(rules.aheadLength)),
+      distance: outcome === 'stop' ? distance - Math.min(distance - 3.6, 2.4) * (1 - (1 - after) ** 3) : distance * (1 - after * 0.8),
+      aside: outcome && outcome !== 'stop' ? after : 0,
+      turn: Math.min(1, time / roundTick(TUNING.aheadTurn), outcome ? (settled + roundTick(TUNING.aheadAfter) - time) / roundTick(TUNING.aheadTurn) : 1)
+    };
+  }
+
+  // The old cassette warps near anything that is not a person.
+  function tapeWarp() {
+    if (item !== 'kaset') return -1;
+    const outside = phase === 'open' ? Math.max(0, ...platform.map(actor => actor.kind !== 'human' && actor.status === 'waiting' &&
+      elapsed >= actor.delayTick ? clamp(1.15 - distance(actor)) : 0)) : 0;
+    return Math.max(outside, prying || stall ? 0.9 : 0, ahead && ahead.who !== 'human' ? 0.8 : 0,
+      board.some(rider => rider && rider.kind !== 'human') ? 0.6 : 0);
   }
 
   function view() {
@@ -439,7 +669,11 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
     return {
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count, board, losses,
       humansPossible, humansHome, ending, face, calm, seconds, omen, omenTime,
-      night, round, cleared, stopCount: route.length, passed: passed(), flashes, maxFlashes: rules.flashes,
+      night, round, cleared, stopCount: route.length, stopNumber: before + stopIndex + 1, passed: passed(), complete: complete(), flashes, maxFlashes,
+      snow: rules.snow, item, ward, warded: clamp(1 - (tick - wardAt) * TUNING.fixedStep / TUNING.wardLength), tape: tapeWarp(),
+      moving: phase === 'road' && tick >= holdUntil && !stall && ahead?.outcome !== 'stop',
+      alighting: alighting(), standing: bell?.rider ? board.indexOf(bell.rider) : -1, stopLamp: Boolean(bell) && phase !== 'closing',
+      ahead: aheadView(), stall: stallView(),
       canLight: canLight(), fearless: Boolean(lurking() && fearless(lurking())), lampOut: Boolean(lampOut),
       pry: phase === 'road' && prying ? pryGap() : -1, slam,
       pryDepth: prying ? pryGap() : slammed?.gap ?? 0,
@@ -447,9 +681,9 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
       flash: lit() ? clamp(flashTime / 0.05) * clamp((TUNING.flashLength - flashTime) / 0.35) : 0,
       leaving: phase === 'road' && !initialRoad,
       coming: phase === 'open' && waiting.some(actor => elapsed >= actor.delayTick),
-      hush: roadDanger || hunterEta <= TUNING.quietLead || phase === 'strike' ||
+      hush: roadDanger || Boolean(stall) || hunterEta <= TUNING.quietLead || phase === 'strike' ||
         phase === 'closing' && platform.some(actor => actor.near),
-      danger: Math.max(1 - Math.min(1, hunterEta / 3.5), phase === 'road' ? pryGap() : 0),
+      danger: Math.max(1 - Math.min(1, hunterEta / 3.5), phase === 'road' ? pryGap() : 0, stallView()?.gap ?? 0, ahead && ahead.who !== 'human' ? 0.6 : 0),
       heartbeat: board.slice(3, 6).some(rider => rider && rider.kind !== 'human'),
       glassHit: platform.some(actor => actor.near) ?
         phase === 'closing' ? seconds - TUNING.windowHit :
@@ -459,7 +693,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
       door: phase === 'opening' || phase === 'dawn' ? clamp(seconds / TUNING.opening) : phase === 'open' ? 1 :
         phase === 'closing' ? 1 - clamp(seconds / TUNING.closing) :
           phase !== 'road' ? 0 : prying ? pryGap() * TUNING.pryGap : slam >= 0 ? slammed.gap * TUNING.pryGap * clamp(1 - slam * 4) : 0,
-      canClose: phase === 'open' || phase === 'road' && Boolean(prying),
+      canClose: phase === 'open' || phase === 'road' && Boolean(prying || aheadOpen() || stall && !stall.jam && !stall.done),
       dark: tick < darkUntil, braking: tick < holdUntil,
       shake: clamp(1 - (tick - shakeAt) * TUNING.fixedStep / TUNING.cameraShake),
       hand: board.some(rider => rider?.kind === 'absent') &&
@@ -475,7 +709,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {
           distance: clamp(distance(actor)),
           entry: phase === 'open' ? clamp(1 - (actor.arrivalTick - clock(actor)) * TUNING.fixedStep / TUNING.entrySlide) : 0
         })),
-      departures: phase === 'dawn' ? departures.flatMap(rider => {
+      departures: ['dawn', 'open', 'closing', 'road'].includes(phase) ? departures.flatMap(rider => {
         const age = (tick - rider.tick) * TUNING.fixedStep;
         if (age >= TUNING.dawnWalk) return [];
         return [{ ...rider, age, glancing: rider.last && age >= TUNING.dawnGlance && age < TUNING.dawnGlanceEnd }];

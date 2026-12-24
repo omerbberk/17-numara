@@ -37,3 +37,8 @@ Oturan kişinin **ensesi**, omuzdan yukarısı, 384×384, saydam. Kıyafet yür�
 - **Cama yapışmış yaratıklar** (768×768, saydam, belden yukarı, önden, iki avuç cama basılı, yüz kadrajın ortasında ve cama çok yakın): `cam-gulyabani.webp` (kapıya sığmak için eğilmiş), `cam-karakoncolos.webp` (cama tırmanmış), `cam-alkarisi.webp` (alnı cama dayalı).
 - `el-izi.webp` (512×512, saydam): camda kalan gerçekçi ıslak avuç izi, parmaklar biraz uzun, aşağı süzülen birkaç damla, çevresinde çok hafif buğu. Beyaz leke değil; arkası görünür.
 - **Arkadan uzaklaşan yolcular** (768×768, iki yürüyüş karesi, `gorsel-listesi` yürüyüş kurallarıyla aynı): `arka-kadin.webp`, `arka-isci.webp`, `arka-yasli.webp`, `arka-ogrenci.webp`, `arka-hemsire.webp`, `arka-bekci.webp`. Şafak ışığı, kıyafet önden hâliyle aynı.
+
+## On gece sürümü ekleri (Blender, `blender/ipucu/sahne.py`)
+- `ipucu-kaset.webp`, `ipucu-nazar.webp`, `ipucu-iz.webp` (768×768): bantı saçılmış kaset, çatlak nazar boncuğu, köprüye giden tek yönlü lastik izi.
+- `esya-fener.webp`, `esya-kaset.webp`, `esya-nazar.webp`, `esya-nazar-kirik.webp` (192×192): torpido eşyaları.
+- `son-sabah.webp` (768×768): `ipucu-2`'deki garajın sabahı; eksik anahtar yerinde, saat 06.10.

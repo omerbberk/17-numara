@@ -1,35 +1,45 @@
 # Son Dolmuş
 
-> **Geçerli sürüm: 7 gece (24 Aralık).** Aşağıdaki "Yedi gece" bölümü, eski 5 duraklık tasarımla çeliştiği yerde geçerlidir.
+> **Geçerli sürüm: 10 gece (24 Aralık, akşam).** Aşağıdaki "On gece" bölümü, eski 5 duraklık tasarımla çeliştiği yerde geçerlidir.
 
-## Yedi gece
+## On gece
 
 | Gece | Durak | Yeni kural | Ortalama oyuncu geçme oranı (hesapla) |
 |---|---|---|---|
 | 1 | 4 | Kapı ve ayna | %100 |
-| 2 | 5 | **IŞIK**: farlar yaratığı 2,2 sn yerinde tutar, gece başına 3 flaş | %100 |
-| 3 | 6 | **Kapı yolda zorlanır**: önce parmaklar, sonra yüz; KAPI ile çekilir | %98 |
-| 4 | 7 | **Lamba söner**: IŞIK ile yakılır, uzun karanlıkta içeri biri biner | %95 |
-| 5 | 8 | **Kopya yolcu**: içeridekinin aynısı biner, kıpırdamaz | %76 |
-| 6 | 9 | **Telsiz yalan söyler** | %54 |
-| 7 | 10 | Son gece, gerçek final | %28 |
-| ∞ | 6'şar | **Sonsuz gece**: 7. geceden sonra açılır, her seferde sertleşir, rekor tutulur | ortanca 17 durak |
+| 2 | 5 | **IŞIK**: farlar yaratığı 2,2 sn yerinde tutar | %100 |
+| 3 | 6 | **Zil**: aynada ayağa kalkan iner, kapı o inene kadar açık kalmalı; kimse kalkmadıysa zil sahtedir | %95 |
+| 4 | 7 | **Kapı yolda zorlanır**: önce parmaklar, sonra yüz; KAPI ile çekilir | %91 |
+| 5 | 8 | **Kar**: insanın ayak izi vardır, diğerlerinin yoktur | %95 |
+| 6 | 8 | **Yolda duran biri**: insansa DUR, değilse KORNA | %89 |
+| 7 | 9 | **Lamba söner** + **kopya yolcu** | %69 |
+| 8 | 9 | **Motor durur**: ibre yeşildeyken KONTAK | %62 |
+| 9 | 10 | **Telsiz yalan söyler** | %50 |
+| 10 | 11 | Hepsi, kar altında; gerçek final veya gizli son | %43 |
+| ∞ | 7'şer | **Sonsuz gece**: 10. geceden sonra açılır, her seferde sertleşir, rekor tutulur | ortanca 21 durak |
+| ★ | değişir | **Günün seferi**: 1. geceden sonra açılır; o gün herkese aynı yol, kart olarak paylaşılır | ortanca 29 durak |
 
-- Sayılar `src/nights.js` içinde. Her gece kaçış payı, karartma aralığı, zorlama ve karanlık süresi kısalır. Yeni kuralın ipucu yazısı bir iki gece sonra kaybolur.
+- Sayılar `src/nights.js` içinde. Yeni kuralın ipucu yazısı bir iki gece sonra kaybolur.
 - Geceyi geçmek için yolcuların **en az yarısı** eve varmalı. İlerleme tarayıcıda saklanır, geçilen geceler menüden seçilir.
-- **KAPI her basışta kapanır.** Durakta bırakılan insanın yerine "Yok" biner; art arda basmak hiçbir geceyi geçirmez.
+- **KAPI her basışta kapanır.** Durakta bırakılan insanın yerine "Yok" biner; art arda basmak, eşya olsa bile hiçbir geceyi geçirmez (testli).
 - 2. geceden itibaren kapı açık oyalanan şoföre yaratık gelir.
+- **Zil:** yolda ~1,5. saniyede çalar, "DURACAK" yanar, en eski yolcu ayağa kalkar. O inmeden kapanırsa koltuğunda "Yok" oturur. Tür adları: `inen`, `telas` (yaratık daha erken gelir, IŞIK gerekir), `aktarma` (biri iner biri biner), `zil` (sahte).
+- **Yolda duran biri ve duran motor** kendi saatinde işler: yol, karartma ve koltuklar o sırada durur. Yolda durana 2,3–2,9 sn, motora 6,5–7,5 sn vardır. Kontak ıskalanırsa motor boğulur: 0,55 sn kilit, 0,9 sn ceza.
+- **Torpido:** geceye tek eşya. Fener (1. geceden sonra) iki flaş ekler · kaset (3.) insan olmayan yaklaşınca bozulur, sessiz oynayan için simgesi titrer · nazar (6.) bir kez korur, sonra çatlar. Günün seferinde eşya yok, herkes eşit.
+- **Gizli son:** on gecenin hiçbirinde yolcu kaybedilmezse son yolcudan sonra şoför de iner, garajda sabah olur. Kayıpsız geceler menüde kırmızı noktayla görünür.
+- **Ses** kulaklıkta yönlüdür (`src/audio.js` › `from`): kapı sağda, koltuklar arkada, yol önde. Titreşim `src/haptics.js`; iPhone Safari desteklemez.
+- Tarayıcıda saklananlar: `son-dolmus-` önekiyle `night, muted, language, seen, record, clean, item, daily, secret`.
 - **Yaratık havuzu:** gulyabani, karakoncolos, alkarısı, hortlak, itbarak, çarşamba. Her durakta torbadan rastgele, art arda aynısı gelmez. Yürüyüşleri farklı ama hiçbiri yer atlamaz.
-- Durak türleri `src/stops.js` içinde: tek, takip, cift, sahte, cifte, bekle, tuzak, kapis, sikisik, grup, kos, kiyamet.
+- Durak türleri `src/stops.js` içinde: tek, takip, cift, sahte, cifte, bekle, tuzak, kapis, inen, telas, aktarma, zil, grup, kos, kiyamet.
 - **Yerler (11):** garaj hep ilk, son durak hep son. Açık: mezarlık, fabrika, sahil, hastane, okul, pazar, istasyon. Sessiz (bekle/tuzak): köprü altı, tünel. Yeni yer eklemek: `src/stops.js` listesi + `src/framing.js` kırpma ve yürüyüş noktası + `src/strings.js` adı.
-- Tuşlar: Boşluk = KAPI, F = IŞIK.
+- Tuşlar: Boşluk = KAPI / DUR / KONTAK, F = IŞIK / KORNA.
 
 ### Telsiz, konuşma, huylar, hikâye, defter (24 Aralık, Ömer: "hepsini ekle")
-- **Telsiz:** ikinci duraktan itibaren yolda sıradaki durağı söyler. Gerçek merkez cümleyi hep "tamam" ile bitirir (sesinde de kapanış bip'i var). 6. geceden itibaren hatta başkası da var: "tamam" demez, sesi kalın ve ağırdır. Üç yalan: yolcu yok / binenler bizden / biri daha geliyor. Lamba sönükken telsiz susar.
+- **Telsiz:** ikinci duraktan itibaren yolda sıradaki durağı söyler. Gerçek merkez cümleyi hep "tamam" ile bitirir (sesinde de kapanış bip'i var). 9. geceden itibaren hatta başkası da var: "tamam" demez, sesi kalın ve ağırdır. Üç yalan: yolcu yok / binenler bizden / biri daha geliyor. Lamba sönükken telsiz susar.
 - **Konuşma:** her yolcu binince tek cümle söyler. Sahte, daha önce söylenmiş bir cümleyi aynı ezgiyle tekrarlar.
-- **Huylar** (`crossing`, `src/stops.js`): gulyabaniye ışık işlemez · karakoncolos tanıdık sesle "bekle" der · alkarısı yolcu yürürken durur, binince süzülür · hortlak kapı yüzüne kapanırsa yolda zorlar (3. geceden itibaren) · itbarak geç görünür, koşar · çarşamba karısı durmuş gibi yapar. Hiçbiri yer atlamaz; testi gerçek oyunun her karesini ölçer.
+- **Huylar** (`crossing`, `src/stops.js`): gulyabaniye ışık işlemez · karakoncolos tanıdık sesle "bekle" der · alkarısı yolcu yürürken durur, binince süzülür · hortlak kapı yüzüne kapanırsa yolda zorlar (4. geceden itibaren) · itbarak geç görünür, koşar · çarşamba karısı durmuş gibi yapar. Hiçbiri yer atlamaz; testi gerçek oyunun her karesini ölçer.
 - Alkarısı ilk fikirde "sen aynaya bakarken" yürüyecekti; tarayıcı oyuncunun nereye baktığını bilemediği için yolcunun binişine bağlandı.
-- **Hikâye:** her geçilen gece bir ipucu, 7. gecede boş şoför koltuğu. Metinler `src/strings.js` › `story`, görseller `ipucu-1..6`, `son-ayna`. 5 ve 6 numara `blender/ipucu/` ile yapıldı.
+- **Hikâye:** her geçilen gece bir ipucu, 10. gecede boş şoför koltuğu ya da gizli son. Metinler `src/strings.js` › `story`, görsel sırası `src/story.js`. Kaset, boncuk, kardaki iz, fener ve 5–6 numara `blender/ipucu/` ile yapıldı.
 - **Defter:** karşılaşılan yaratıklar ve ipuçları, tarayıcıda saklanır (`son-dolmus-seen`, `-record`, `-night`).
 
 ---

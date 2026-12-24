@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { seededRandom } from './stops.js';
-import { stopCrop, stopMotion } from './framing.js';
+import { stopCrop, stopHorizon, stopMotion } from './framing.js';
 
 const vertex = `
 varying vec2 vUv;
@@ -14,7 +14,7 @@ export function createLook(renderer) {
     // Store encoded values: eight linear bits leave visible rings in the night scenes.
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.SRGBColorSpace
   });
-  const camera = new THREE.Camera();
+  const flat = new THREE.Camera();
   const quad = new THREE.PlaneGeometry(2, 2);
   const outside = new THREE.Scene();
   const finish = new THREE.Scene();
@@ -23,13 +23,17 @@ export function createLook(renderer) {
     uniforms: {
       plate: { value: null }, reveal: { value: 0 }, anchor: { value: new THREE.Vector2() },
       aspect: { value: 1 }, travel: { value: 0 }, lamp: { value: 0 }, time: { value: 0 },
-      dawn: { value: 0 }, flash: { value: 0 }, aperture: { value: new THREE.Vector4() }, crop: { value: new THREE.Vector4() }
+      dawn: { value: 0 }, flash: { value: 0 }, aperture: { value: new THREE.Vector4() }, crop: { value: new THREE.Vector4() },
+      front: { value: 0 }, heading: { value: new THREE.Vector2() }, lens: { value: new THREE.Vector2(1, 1) }, eye: { value: 1.8 },
+      snow: { value: 0 }, skyline: { value: 0.5 }, beams: { value: 1 }
     },
     fragmentShader: `
       uniform sampler2D plate;
       uniform float reveal, aspect, travel, lamp, time, dawn, flash;
       uniform vec2 anchor;
       uniform vec4 aperture, crop;
+      uniform float front, eye, snow, skyline, beams;
+      uniform vec2 heading, lens;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float ripple(vec2 p) {
@@ -37,6 +41,52 @@ export function createLook(renderer) {
         vec2 blend = smoothstep(0.0, 1.0, fract(p));
         return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), blend.x),
           mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), blend.x), blend.y);
+      }
+      // The road as the driver sees it: every pixel is a ray that meets the ground or the trees.
+      vec3 roadAhead() {
+        vec2 ray = (vUv - heading) * 2.0 * lens;
+        float along = travel * 9.0;
+        float spread = exp(-ray.x * ray.x * 5.5);
+        vec3 sky = mix(vec3(0.0011, 0.0016, 0.0014), vec3(0.0052, 0.0064, 0.0058), snow) * (1.0 + 1.6 * exp(-abs(ray.y) * 9.0));
+        float ridge = 0.035 + 0.060 * ripple(vec2(ray.x * 7.0, 3.0)) + 0.028 * ripple(vec2(ray.x * 31.0, 9.0));
+        vec3 color = ray.y < ridge ? sky * 0.38 : sky;
+        if (ray.y < -0.004) {
+          float depth = eye / -ray.y;
+          float across = ray.x * depth + 1.45;
+          float reach = exp(-depth * 0.085) * smoothstep(0.6, 4.6, depth);
+          float grain = ripple(vec2(across * 9.0, (depth + along) * 5.0));
+          float patches = ripple(vec2(across * 0.9, (depth + along) * 0.45));
+          float verge = smoothstep(3.1, 3.5, abs(across - 0.2) + grain * 0.22);
+          float line = (1.0 - smoothstep(0.05, 0.09, abs(across))) * step(0.42, fract((depth + along) / 5.5));
+          float edge = 1.0 - smoothstep(0.04, 0.08, abs(abs(across - 0.2) - 3.0));
+          vec3 tar = vec3(0.036, 0.040, 0.033) * (0.45 + 0.55 * grain) * (0.55 + 0.75 * patches);
+          tar += vec3(0.19, 0.19, 0.145) * (line * 0.75 + edge * 0.28) * (0.35 + 0.65 * grain);
+          tar += vec3(0.060, 0.064, 0.048) * pow(patches, 3.0) * spread;
+          vec3 grass = vec3(0.021, 0.027, 0.015) * (0.25 + 1.1 * grain);
+          vec3 cover = vec3(0.155, 0.172, 0.170) * (0.62 + 0.38 * patches) * (0.80 + 0.20 * grain);
+          float rut = exp(-pow((abs(across - 1.45) - 0.72) * 4.6, 2.0));
+          cover *= 1.0 - 0.52 * rut;
+          vec3 ground = mix(mix(tar, grass, verge), cover, snow * 0.94);
+          color = mix(sky * 0.5, ground, clamp(reach * (0.16 + 1.25 * spread) * beams, 0.0, 1.0));
+        }
+        for (int i = 0; i < 9; i++) {
+          float spot = float(i) + 1.0;
+          float depth = spot * 5.0 - mod(along, 5.0) + 1.2;
+          float id = floor(along / 5.0) + spot;
+          for (int j = 0; j < 2; j++) {
+            float flank = j == 0 ? -1.0 : 1.0;
+            float seedling = hash(vec2(id, flank * 7.0));
+            float x = (flank * (4.4 + 2.6 * seedling) - 1.25) / depth;
+            float bend = (ray.y * depth + eye) * 0.05 * (seedling - 0.5) / depth;
+            float thick = (0.11 + 0.13 * hash(vec2(id, flank * 3.0))) / depth;
+            float bark = 1.0 - smoothstep(thick * 0.72, thick, abs(ray.x - x - bend));
+            bark *= step(-eye / depth, ray.y) * step(ray.y, (4.5 + 3.0 * seedling) / depth);
+            float lit = exp(-depth * 0.095) * exp(-ray.x * ray.x * 1.7) * beams;
+            vec3 wood = vec3(0.050, 0.052, 0.036) * lit * (0.35 + 0.65 * hash(floor(vec2(ray.x * 260.0, ray.y * 60.0))));
+            color = mix(color, wood + snow * vec3(0.03) * lit * step(thick * 0.1, ray.x - x - bend), bark);
+          }
+        }
+        return color;
       }
       void main() {
         vec2 pos = vUv - anchor;
@@ -46,13 +96,31 @@ export function createLook(renderer) {
         vec2 sampleUv = clamp(1.0 - abs(1.0 - mod(art, 2.0)), 0.004, 0.996);
         vec3 painted = texture2D(plate, sampleUv).rgb;
         float beyond = length(max(abs(art - 0.5) - 0.5, 0.0));
+        if (snow > 0.0) {
+          // Lay snow on the ground and on every edge that faces the sky.
+          float shade = dot(painted, vec3(0.3, 0.55, 0.15));
+          float above = dot(texture2D(plate, clamp(sampleUv + vec2(0.0, 0.0065), 0.004, 0.996)).rgb, vec3(0.3, 0.55, 0.15));
+          float floorMask = smoothstep(skyline + 0.075, skyline + 0.17, 1.0 - sampleUv.y);
+          float drift = 0.72 + 0.28 * ripple(vec2(sampleUv.x * 46.0, sampleUv.y * 120.0)) * (0.6 + 0.4 * ripple(sampleUv * 9.0));
+          // Only broad light survives on snow; the painted puddles underneath must not show through.
+          vec3 broad = vec3(0.0);
+          for (int i = 0; i < 6; i++) {
+            float angle = float(i) * 1.0472;
+            broad += texture2D(plate, clamp(sampleUv + vec2(cos(angle) * 0.085, sin(angle) * 0.05), 0.004, 0.996)).rgb;
+          }
+          float glow = sqrt(dot(broad, vec3(0.3, 0.55, 0.15)) / 6.0);
+          vec3 cover = vec3(0.90, 0.99, 1.02) * (0.13 + 0.92 * glow) * drift;
+          float cap = smoothstep(0.006, 0.05, shade - above) * (1.0 - floorMask);
+          painted = mix(painted, cover, max(floorMask * 0.97, cap * 0.75) * snow);
+          painted += snow * vec3(0.0022, 0.0030, 0.0033);
+        }
         painted *= mix(1.0, mix(0.16, 0.55, dawn), smoothstep(0.0, 0.55, beyond));
 
         // Roadside shapes run the same way as the lamps, toward the rear.
-        float drift = vUv.x * 4.5 - travel * 2.9;
-        float cell = floor(drift);
+        float roll = vUv.x * 4.5 - travel * 2.9;
+        float cell = floor(roll);
         float jitter = hash(vec2(cell, 4.0));
-        float localX = fract(drift);
+        float localX = fract(roll);
         float pole = 1.0 - smoothstep(0.011, 0.023, abs(localX - 0.38));
         pole *= step(-0.18, pos.y) * step(pos.y, 0.38);
         float trunk = 1.0 - smoothstep(0.022, 0.075, abs(localX - 0.75 - pos.y * 0.17));
@@ -69,7 +137,7 @@ export function createLook(renderer) {
         float waves = ripple(vec2(vUv.x * 9.0 - travel * 2.0, below * 78.0)) * 0.65 +
           ripple(vec2(vUv.x * 21.0 - travel * 4.6, below * 143.0)) * 0.35;
         float spread = lampX + (waves - 0.5) * 0.09;
-        float wet = smoothstep(0.0, 0.11, below) * exp(-spread * spread * 150.0) * (0.25 + waves);
+        float wet = smoothstep(0.0, 0.11, below) * exp(-spread * spread * 150.0) * (0.25 + waves) * (1.0 - snow);
         vec3 night = vec3(0.0021, 0.0026, 0.0021) * (1.0 - silhouette * 0.72) * (0.6 + pos.y) +
           pulse * (glow * 0.037 * (1.0 - silhouette * 0.95) + wet * 0.019) * vec3(0.90, 0.91, 0.67);
         float spill = exp(-dot(opening * 0.62, opening * 0.62));
@@ -77,7 +145,9 @@ export function createLook(renderer) {
         // Headlights wash the stop in a cold cone.
         float cone = exp(-dot(opening * vec2(0.9, 1.3), opening * vec2(0.9, 1.3)) * 1.6);
         painted = painted * (1.0 + flash * (0.9 + 3.4 * cone)) + flash * cone * vec3(0.034, 0.039, 0.030);
-        gl_FragColor = vec4(mix(night, painted, reveal), 1.0);
+        vec3 view = mix(night, painted, reveal);
+        if (front > 0.0) view = mix(view, roadAhead(), smoothstep(0.25, 0.85, front));
+        gl_FragColor = vec4(view, 1.0);
         #include <colorspace_fragment>
       }`
   });
@@ -133,7 +203,7 @@ export function createLook(renderer) {
       frame.setSize(width, height);
       post.uniforms.pixel.value.set(1 / width, 1 / height);
     },
-    begin(plate, view, anchor, aperture, travel, lamp, aspect) {
+    begin(plate, view, anchor, aperture, travel, lamp, camera, heading) {
       const uniforms = street.uniforms;
       uniforms.plate.value = plate;
       uniforms.anchor.value.copy(anchor);
@@ -141,7 +211,15 @@ export function createLook(renderer) {
       uniforms.crop.value.fromArray(stopCrop(view.stopKind));
       const { reveal, shift } = stopMotion(view);
       uniforms.crop.value.x += shift;
-      uniforms.aspect.value = aspect;
+      uniforms.aspect.value = camera.aspect;
+      uniforms.front.value = view.ahead?.turn ?? 0;
+      uniforms.heading.value.set(heading.x, heading.y);
+      const reach = Math.tan(camera.fov * Math.PI / 360);
+      uniforms.lens.value.set(reach * camera.aspect, reach);
+      uniforms.eye.value = heading.z;
+      uniforms.snow.value = view.snow ? 1 : 0;
+      uniforms.skyline.value = stopHorizon(view.stopKind);
+      uniforms.beams.value = view.stall ? 0.1 : 1;
       uniforms.travel.value = travel;
       uniforms.lamp.value = lamp;
       uniforms.time.value = view.time;
@@ -150,7 +228,7 @@ export function createLook(renderer) {
       uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;
       renderer.setRenderTarget(frame);
       renderer.clear();
-      renderer.render(outside, camera);
+      renderer.render(outside, flat);
       renderer.clearDepth();
     },
     composite(view, rect) {
@@ -160,7 +238,7 @@ export function createLook(renderer) {
       post.uniforms.dark.value = view.dark ? 1 : 0;
       post.uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;
       renderer.setRenderTarget(null);
-      renderer.render(finish, camera);
+      renderer.render(finish, flat);
     },
     dispose() {
       frame.dispose();

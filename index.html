@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171c19">
-  <meta name="description" content="Kasım gecesinde yedi gecelik son dolmuş seferi.">
+  <meta name="description" content="Kasım gecesinde on gecelik son dolmuş seferi.">
   <title>Son Dolmuş</title>
   <link rel="icon" href="data:,">
 </head>
@@ -18,6 +18,7 @@
         <span id="stop-name"></span>
       </div>
       <div class="tools">
+        <i id="item-badge" role="img" hidden></i>
         <button type="button" id="sound" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="sound-wave" d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/><path class="sound-mute" d="m16 9 5 6m0-6-5 6"/></svg>
         </button>
@@ -32,9 +33,11 @@
     <p id="radio" role="status" hidden><b id="radio-label"></b><span id="radio-text"></span></p>
     <ul id="speech" aria-live="polite"></ul>
     <img id="hand" alt="" hidden>
+    <img id="ward" alt="" hidden>
     <div id="night-card" role="status" hidden><strong id="night-title"></strong><span id="night-rule"></span></div>
     <div id="dashboard" hidden>
       <div id="caption-area"><p id="caption" aria-live="polite" hidden></p></div>
+      <div id="starter" aria-hidden="true" hidden><i id="starter-zone"></i><b id="starter-needle"></b></div>
       <div class="dash-body">
         <div class="dash-readout" aria-live="polite">
           <span id="sign"></span>
@@ -52,11 +55,20 @@
         <div class="rules">
           <p id="rule-door"></p>
         </div>
-        <div id="nights" role="group"></div>
-        <button type="button" id="endless"><span id="endless-label"></span><small id="endless-note"></small></button>
-        <button type="button" class="primary" id="start"></button>
-        <button type="button" class="secondary" id="open-book"></button>
-        <p id="warning"></p>
+        <div class="choices">
+          <div id="nights" role="group"></div>
+          <div class="modes">
+            <button type="button" class="mode" id="endless"><span id="endless-label"></span><small id="endless-note"></small></button>
+            <button type="button" class="mode" id="daily"><span id="daily-label"></span><small id="daily-note"></small></button>
+          </div>
+          <div id="items" role="group"></div>
+          <p id="item-note"></p>
+        </div>
+        <div class="go">
+          <button type="button" class="primary" id="start"></button>
+          <button type="button" class="secondary" id="open-book"></button>
+          <p id="warning"></p>
+        </div>
       </div>
     </div>
     <div id="strike" class="overlay" hidden><img id="face" alt=""></div>
@@ -89,6 +101,16 @@
         <ul id="beings"></ul>
         <h3 id="clues-label"></h3>
         <ul id="clues"></ul>
+        <p id="clean-note"></p>
+      </div>
+    </section>
+    <section id="card" class="overlay" hidden aria-labelledby="card-text">
+      <img id="card-image" alt="">
+      <div class="card-content">
+        <p id="card-text"></p>
+        <a class="primary" id="card-save" download="son-dolmus.png"></a>
+        <button type="button" class="secondary" id="card-copy"></button>
+        <button type="button" class="secondary" id="card-close"></button>
       </div>
     </section>
     <div id="error" class="overlay" role="alert" hidden><p id="error-message"></p></div>
