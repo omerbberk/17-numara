@@ -20,6 +20,7 @@
 - 2. geceden itibaren kapı açık oyalanan şoföre yaratık gelir.
 - **Yaratık havuzu:** gulyabani, karakoncolos, alkarısı, hortlak, itbarak, çarşamba. Her durakta torbadan rastgele, art arda aynısı gelmez. Yürüyüşleri farklı ama hiçbiri yer atlamaz.
 - Durak türleri `src/stops.js` içinde: tek, takip, cift, sahte, cifte, bekle, tuzak, kapis, sikisik, grup, kos, kiyamet.
+- **Yerler (11):** garaj hep ilk, son durak hep son. Açık: mezarlık, fabrika, sahil, hastane, okul, pazar, istasyon. Sessiz (bekle/tuzak): köprü altı, tünel. Yeni yer eklemek: `src/stops.js` listesi + `src/framing.js` kırpma ve yürüyüş noktası + `src/strings.js` adı.
 - Tuşlar: Boşluk = KAPI, F = IŞIK.
 
 ---

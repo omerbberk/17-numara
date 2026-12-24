@@ -32,11 +32,13 @@ let activated = false;
 let speed = 1;
 let paused = false;
 const warmedStops = new Set();
+let warmedFor = -1;
 
 function newRound() {
   seed = fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
   ({ stops: route, legs } = createRoute(seed, night, TUNING));
   warmedStops.clear();
+  warmedFor = -1;
   game = createGame({ seed, startStop, night });
 }
 newRound();
@@ -130,6 +132,16 @@ function frame(now) {
   if (leg?.kind === 'pry') {
     art.preload('cam-' + leg.art);
     art.preload('parmak');
+  }
+  const nextStop = view.phase === 'road' ? view.leaving ? view.stopIndex + 1 : view.stopIndex : -1;
+  if (nextStop >= 0 && nextStop !== warmedFor) {
+    // Fetch the next stop while driving so no placeholder ever shows at the door.
+    warmedFor = nextStop;
+    art.preload('durak-' + (route[nextStop]?.kind ?? 'son'));
+    for (const actor of route[nextStop]?.arrivals ?? []) {
+      art.preload(actor.art);
+      if (actor.kind === 'reversed') art.preload('ters-' + actor.art);
+    }
   }
   if (view.phase === 'road' && view.stopIndex === route.length - 1) {
     for (const rider of view.board) if (rider?.kind === 'human') art.preload('arka-' + rider.art);

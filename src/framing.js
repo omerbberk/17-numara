@@ -37,6 +37,11 @@ const stopCrops = {
   fabrika: [0.80, 0.58, 0.36, 0.83],
   kopru: [0.46, 0.57, 0.51, 0.83],
   sahil: [0.405, 0.49, 0.75, 0.82],
+  hastane: [0.68, 0.55, 0.52, 0.83],
+  okul: [0.34, 0.55, 0.52, 0.83],
+  pazar: [0.35, 0.55, 0.54, 0.83],
+  istasyon: [0.70, 0.55, 0.54, 0.83],
+  tunel: [0.56, 0.55, 0.54, 0.83],
   son: [0.38, 0.53, 0.65, 0.82]
 };
 
@@ -47,6 +52,11 @@ const stopGround = {
   fabrika: { foot: [0.78, 0.68], horizon: 0.52 },
   kopru: { foot: [0.44, 0.655], horizon: 0.54 },
   sahil: { foot: [0.47, 0.62], horizon: 0.48 },
+  hastane: { foot: [0.62, 0.63], horizon: 0.50 },
+  okul: { foot: [0.43, 0.63], horizon: 0.50 },
+  pazar: { foot: [0.45, 0.63], horizon: 0.49 },
+  istasyon: { foot: [0.63, 0.63], horizon: 0.50 },
+  tunel: { foot: [0.50, 0.62], horizon: 0.50 },
   son: { foot: [0.55, 0.61], horizon: 0.48 }
 };
 const heightAboveEye = 1.17;

@@ -3,8 +3,8 @@ import { nightRules } from './nights.js';
 export const WALKERS = ['kadin', 'isci', 'yasli', 'ogrenci', 'hemsire', 'bekci'];
 export const REVERSED = ['kadin', 'isci', 'ogrenci'];
 export const HUNTERS = ['gulyabani', 'karakoncolos', 'alkarisi', 'hortlak', 'itbarak', 'carsamba'];
-const OPEN_PLACES = ['mezarlik', 'fabrika', 'sahil'];
-const QUIET_PLACES = ['kopru'];
+const OPEN_PLACES = ['mezarlik', 'fabrika', 'sahil', 'hastane', 'okul', 'pazar', 'istasyon'];
+const QUIET_PLACES = ['kopru', 'tunel'];
 export const LOCATIONS = ['garaj', ...OPEN_PLACES, ...QUIET_PLACES, 'son'];
 
 export function seededRandom(seed) {

@@ -62,7 +62,12 @@ test('Stop crops retain their landmark pairs within the visible portrait doorway
     mezarlik: [[0.125, 0.35], [0.296, 0.57]],
     fabrika: [[0.80, 0.88], [0.79, 0.53]],
     kopru: [[0.431, 0.67]],
-    sahil: [[0.143, 0.63], [0.58, 0.19]]
+    sahil: [[0.143, 0.63], [0.58, 0.19]],
+    hastane: [[0.875, 0.44], [0.85, 0.72]],
+    okul: [[0.18, 0.60], [0.265, 0.75]],
+    pazar: [[0.19, 0.58]],
+    istasyon: [[0.90, 0.40], [0.77, 0.75]],
+    tunel: [[0.66, 0.60], [0.50, 0.53]]
   };
   for (const [stop, points] of Object.entries(landmarks)) {
     const [u, v, width, height] = stopCrop(stop);
@@ -99,7 +104,8 @@ test('Walkers keep their feet on the painted ground at every stop and in both fr
   // Painted walkable band of each plate: far edge and door edge, from the top.
   const bands = {
     garaj: [0.63, 0.97], mezarlik: [0.60, 0.97], fabrika: [0.63, 0.97],
-    kopru: [0.60, 0.97], sahil: [0.58, 0.97], son: [0.56, 0.97]
+    kopru: [0.60, 0.97], sahil: [0.58, 0.97], son: [0.56, 0.97], hastane: [0.58, 0.97], okul: [0.58, 0.97],
+    pazar: [0.58, 0.97], istasyon: [0.58, 0.97], tunel: [0.58, 0.97]
   };
   for (const portrait of [false, true]) {
     const camera = new PerspectiveCamera(64, portrait ? 480 / 1039 : 960 / 540, 0.045, 72);
