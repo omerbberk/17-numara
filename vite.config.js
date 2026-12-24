@@ -16,19 +16,23 @@ export default defineConfig({
   plugins: [{
     name: 'local-art-catalog',
     transformIndexHtml() {
-      let files = [];
-      try {
-        files = readdirSync(new URL('./public/art/', import.meta.url))
-          .filter(file => /^[a-z][a-z0-9-]*\.webp$/.test(file));
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      return [{
-        tag: 'script',
-        attrs: { type: 'application/json', id: 'art-catalog' },
-        children: JSON.stringify(files),
-        injectTo: 'head'
-      }];
+      return [
+        ['art', /^[a-z][a-z0-9-]*\.webp$/],
+        ['models', /^dolmus-ic\.glb$/]
+      ].map(([folder, pattern]) => {
+        let files = [];
+        try {
+          files = readdirSync(new URL('./public/' + folder, import.meta.url)).filter(file => pattern.test(file));
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        return {
+          tag: 'script',
+          attrs: { type: 'application/json', id: folder === 'art' ? 'art-catalog' : 'model-catalog' },
+          children: JSON.stringify(files),
+          injectTo: 'head'
+        };
+      });
     }
   }]
 });

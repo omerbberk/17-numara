@@ -1,33 +1,60 @@
 import * as THREE from 'three';
+import { inspectCabin, seatNames, tintCabin } from './cabin.js';
+import { TUNING } from './sim.js';
 
-export function createMirror(renderer, art) {
+const rowLayout = [
+  { top: 0.635, head: 0.229, bodyScale: 1.00 },
+  { top: 0.346, head: 0.177, bodyScale: 0.87 },
+  { top: 0.068, head: 0.140, bodyScale: 0.75 }
+];
+const headSource = { kadin: 116, isci: 114, yasli: 104, ogrenci: 112, hemsire: 111, bekci: 104 };
+const leftToRight = [2.43, 0.76, -2.18];
+const height = 3.2;
+const width = 7.3;
+
+export function mirrorHeadRows(board, mirrorHeight) {
+  if (!(mirrorHeight > 0)) return [];
+  return board.flatMap((rider, seat) => {
+    if (!rider || rider.kind === 'absent') return [];
+    const row = Math.floor(seat / 3);
+    return [{ seat, row, kind: rider.kind, headHeight: Math.round(rowLayout[row].head * mirrorHeight) }];
+  });
+}
+
+export function createMirror(renderer, art, surfaceMap, reducedMotion) {
   const cabin = new THREE.Scene();
-  cabin.background = new THREE.Color(0x151d1c);
-  cabin.fog = new THREE.Fog(0x1b2624, 9, 22);
-  const camera = new THREE.OrthographicCamera(-3.65, 3.65, 1.53, -1.53, 0.1, 28);
-  camera.position.set(0, 0, 9);
-  const target = new THREE.WebGLRenderTarget(384, 160, {
+  cabin.background = new THREE.Color(0x0f1915);
+  cabin.fog = new THREE.Fog(0x131c18, 7, 20);
+  const camera = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.08, 24);
+  camera.position.z = 5.2;
+  const target = new THREE.WebGLRenderTarget(384, 176, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
   });
   const screen = new THREE.Scene();
+  const display = new THREE.PlaneGeometry(2, 2);
   const screenCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
   screenCamera.position.z = 1;
-  const surface = new THREE.PlaneGeometry(2, 2);
-  const uv = surface.getAttribute('uv');
+  const uv = display.getAttribute('uv');
   for (let index = 0; index < uv.count; index++) uv.setX(index, 1 - uv.getX(index));
-  screen.add(new THREE.Mesh(surface, new THREE.MeshBasicMaterial({ map: target.texture })));
-  const shell = new THREE.MeshStandardMaterial({ color: 0x32352c, roughness: 0.85 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x706651, roughness: 0.52 });
-  const vinyl = new THREE.MeshStandardMaterial({ color: 0x745647, roughness: 0.61 });
-  const piping = new THREE.MeshStandardMaterial({ color: 0xa88a6c, roughness: 0.68 });
-  const glass = new THREE.MeshBasicMaterial({ color: 0x314742 });
-  const fogMaterial = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0.84 });
-  const light = new THREE.HemisphereLight(0xffe4b3, 0x7a9890, 2.25);
-  cabin.add(light);
-  const aisle = new THREE.PointLight(0xffb873, 13, 13, 1.6);
-  aisle.position.set(-0.6, 2.4, 2);
-  cabin.add(aisle);
+  const displayMaterial = new THREE.MeshBasicMaterial({ map: target.texture, depthTest: false, depthWrite: false });
+  screen.add(new THREE.Mesh(display, displayMaterial));
+
   const box = new THREE.BoxGeometry();
+  const fallback = new THREE.Group();
+  const banks = new THREE.Group();
+  cabin.add(fallback, banks);
+  const shell = new THREE.MeshStandardMaterial({ color: 0x344338, roughness: 0.92, map: surfaceMap });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x59624b, roughness: 0.65, map: surfaceMap });
+  const vinyl = new THREE.MeshStandardMaterial({ color: 0x414e3b, roughness: 0.83, map: surfaceMap });
+  const seam = new THREE.MeshStandardMaterial({ color: 0x768067, roughness: 0.79 });
+  const glass = new THREE.MeshBasicMaterial({ color: 0x25392f });
+  const darkVinyl = new THREE.MeshStandardMaterial({ color: 0x222e24, roughness: 0.94 });
+  const light = new THREE.HemisphereLight(0xe6e4b2, 0x719185, 1.8);
+  const aisle = new THREE.PointLight(0xcad889, 8, 14, 1.6);
+  aisle.position.set(0.1, 2.4, 2.8);
+  cabin.add(light, aisle);
+  const shellMaterials = [shell, trim, vinyl, seam, glass, darkVinyl];
+
   function block(parent, material, x, y, z, w, h, d) {
     const mesh = new THREE.Mesh(box, material);
     mesh.position.set(x, y, z);
@@ -35,68 +62,135 @@ export function createMirror(renderer, art) {
     parent.add(mesh);
     return mesh;
   }
-  block(cabin, shell, 0, 0, -7.4, 7.5, 3.3, 0.3);
-  block(cabin, glass, 0, 0.98, -7.19, 6.7, 0.72, 0.04);
-  block(cabin, trim, 0, 1.39, -6.9, 7.5, 0.12, 0.12);
-  block(cabin, trim, 0, 0.56, -7.11, 7.5, 0.05, 0.09);
-  block(cabin, shell, 0, -1.46, -3, 7.5, 0.15, 9);
-  block(cabin, shell, 0, 1.48, -3, 7.5, 0.22, 9);
-  block(cabin, trim, -0.62, 1.46, -3, 0.08, 0.18, 9);
+
+  block(fallback, shell, 0, 0, -7.4, 7.5, 3.3, 0.3);
+  block(fallback, glass, 0, 0.97, -7.19, 6.65, 0.85, 0.07);
+  block(fallback, trim, 0, 1.4, -6.9, 7.5, 0.095, 0.12);
+  block(fallback, shell, 0, -1.55, -3, 7.5, 0.15, 9);
+  block(fallback, shell, 0, 1.54, -3, 7.5, 0.13, 9);
   for (const side of [-1, 1]) {
-    const panel = block(cabin, shell, side * 3.47, 0, -3, 0.33, 3.1, 8.7);
-    panel.rotation.y = side * 0.045;
+    block(fallback, shell, side * 3.46, 0, -2, 0.27, 3.1, 10);
     for (let row = 0; row < 3; row++) {
-      block(cabin, trim, side * 3.28, 0.05 + row * 0.58, -row * 2 - 0.5, 0.22, 0.8, 1.62);
-      block(cabin, glass, side * 3.15, 0.08 + row * 0.58, -row * 2 - 0.5, 0.08, 0.66, 1.49);
+      block(fallback, trim, side * 3.26, -0.45 + row * 0.82, -row * 2 - 0.5, 0.16, 0.92, 1.65);
+      block(fallback, glass, side * 3.18, -0.45 + row * 0.82, -row * 2 - 0.5, 0.07, 0.82, 1.5);
     }
   }
 
   const fogCanvas = document.createElement('canvas');
-  fogCanvas.width = 64;
-  fogCanvas.height = 32;
+  [fogCanvas.width, fogCanvas.height] = [96, 64];
   const ctx = fogCanvas.getContext('2d');
-  ctx.scale(1, 0.5);
-  const moisture = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
-  moisture.addColorStop(0, '#bec5a9dd');
-  moisture.addColorStop(0.55, '#adbba7a0');
-  moisture.addColorStop(1, '#9aab9600');
-  ctx.fillStyle = moisture;
-  ctx.fillRect(0, 0, 64, 64);
-  fogMaterial.map = new THREE.CanvasTexture(fogCanvas);
+  const mist = ctx.createRadialGradient(48, 31, 1, 48, 31, 31);
+  mist.addColorStop(0, '#bac6acbe');
+  mist.addColorStop(0.62, '#a5b7a476');
+  mist.addColorStop(1, '#9eb7a100');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, 0, 96, 64);
+  for (let index = 0; index < 7; index++) {
+    ctx.fillStyle = '#bdc7aa50';
+    ctx.fillRect(36 + index * 5, 27 + (index * 13) % 14, 1, 8 + (index * 9) % 9);
+  }
+  const fogMap = new THREE.CanvasTexture(fogCanvas);
+  fogMap.colorSpace = THREE.SRGBColorSpace;
+  const fogMaterial = new THREE.SpriteMaterial({ map: fogMap, transparent: true, depthWrite: false });
   const seats = [];
   const maps = new Map();
+  const modelMaterials = new Map();
+  let modelShell;
   for (let index = 0; index < 9; index++) {
     const row = Math.floor(index / 3);
-    const x = [2.37, 0.66, -2.16][index % 3] * (1 - row * 0.035);
-    const y = -1.32 + row * 0.92;
-    const z = -row * 2.4;
+    const layout = rowLayout[row];
+    const x = leftToRight[index % 3] * (1 - row * 0.045);
+    const top = (0.5 - layout.top) * height;
+    const y = top - (row === 0 ? 1.05 : row === 1 ? 0.84 : 0.71);
+    const z = -row * 1.96;
     const seat = new THREE.Group();
+    const simple = new THREE.Group();
     seat.position.set(x, y, z);
-    cabin.add(seat);
+    seat.add(simple);
+    banks.add(seat);
 
-    block(seat, shell, 0, -0.15, 0, 0.9, 0.3, 0.52);
-    const back = block(seat, vinyl, 0, 0.34, -0.32, 1.23, 0.67, 0.24);
-    back.rotation.x = -0.12;
-    block(seat, piping, 0, 0.63, -0.21, 1.14, 0.04, 0.03);
-    for (const seam of [-0.4, 0, 0.4]) {
-      block(seat, piping, seam, 0.38, -0.18, 0.016, 0.47, 0.02).rotation.x = -0.12;
+    block(simple, shell, 0, -0.1, 0, 0.87, 0.22, 0.48);
+    const back = block(simple, vinyl, 0, 0.43, -0.35, 1.33 * layout.bodyScale, 0.71, 0.24);
+    back.rotation.x = -0.14;
+    block(simple, trim, 0, 0.758, -0.229, 1.24 * layout.bodyScale, 0.052, 0.074);
+    for (const line of [-0.38, 0.38]) {
+      block(simple, seam, line * layout.bodyScale, 0.44, -0.217, 0.015, 0.54, 0.019).rotation.x = -0.14;
     }
-    const cushion = block(seat, vinyl, 0, 0.055, 0.26, 1.25, 0.18, 0.97);
-    const dent = block(seat, new THREE.MeshStandardMaterial({ color: 0x382b26 }),
-      0, 0.11, 0.29, 0.75, 0.10, 0.55);
+    const cushion = block(simple, vinyl, 0, 0.075, 0.19, 1.32 * layout.bodyScale, 0.18, 0.92);
+    const dent = block(simple, darkVinyl, 0, 0.075, 0.29, 0.75 * layout.bodyScale, 0.085, 0.63);
     const condensation = new THREE.Sprite(fogMaterial);
-    condensation.scale.set(1.1, 0.66, 1);
-    condensation.position.set(index % 3 === 2 ? -0.96 : 0.86, 0.48, -0.62);
+    condensation.scale.set(1.25, 0.74, 1);
+    condensation.position.set(index % 3 === 2 ? -0.9 : 0.82, 0.53, -0.52);
     seat.add(condensation);
-    const rider = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.04 }));
-    rider.center.set(0.5, 0.02);
-    rider.position.set(0, 0.13, 0.58);
-    rider.scale.set(0.96, 0.81, 1);
-    seat.add(rider);
-    const point = new THREE.Vector3(x, y + 0.40, z).project(camera);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.12 }));
+    const swivel = { value: 0 };
+    sprite.material.onBeforeCompile = shader => {
+      shader.uniforms.swivel = swivel;
+      shader.fragmentShader = 'uniform float swivel;\n' + shader.fragmentShader.replace(
+        '#include <map_fragment>', `
+          #ifdef USE_MAP
+            vec2 sampleUv = vMapUv;
+            float head = smoothstep(0.79, 0.87, sampleUv.y);
+            float center = sampleUv.x - 0.25;
+            sampleUv.x += head * swivel * (0.016 - 0.51 * center * abs(center));
+            vec4 sampledDiffuseColor = texture2D(map, sampleUv);
+            sampledDiffuseColor.rgb *= 1.0 - head * swivel * (0.08 + center * 0.5);
+            diffuseColor *= sampledDiffuseColor;
+          #endif
+        `);
+    };
+    sprite.center.set(0.5, 1);
+    sprite.position.set(0, top - y, 0.14);
+    seat.add(sprite);
+
+    const point = new THREE.Vector3(x, top - height * 0.145, z).project(camera);
     seats.push({
-      point: { x: (1 - point.x) / 2, y: (1 - point.y) / 2 }, rider, cushion, dent, condensation
+      seat, simple, sprite, swivel, top: top - y, cushion, dent, condensation, layout,
+      point: { x: (1 - point.x) / 2, y: (1 - point.y) / 2 }
     });
+  }
+
+  function copyModel(node) {
+    const clone = node.clone(true);
+    clone.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      function copy(source) {
+        const material = source.clone();
+        modelMaterials.set(material, material.color.clone());
+        return material;
+      }
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copy) : copy(mesh.material);
+    });
+    return clone;
+  }
+
+  function setCabin(root) {
+    const nodes = inspectCabin(root);
+    if (!nodes) return;
+
+    modelShell = new THREE.Group();
+    const eye = nodes.Eye_Mirror.getWorldPosition(new THREE.Vector3());
+    modelShell.position.set(eye.x * 3.72, -2.02, Math.min(0, eye.z + 1.24));
+    modelShell.rotation.y = Math.PI;
+    modelShell.scale.set(3.72, 2.02, 3.26);
+    for (const key of ['Cabin', 'Glass']) {
+      const clone = copyModel(nodes[key]);
+      nodes[key].matrixWorld.decompose(clone.position, clone.quaternion, clone.scale);
+      modelShell.add(clone);
+    }
+    cabin.add(modelShell);
+    fallback.visible = false;
+    for (const [index, slot] of seats.entries()) {
+      [slot.normalModel, slot.sunkModel] = seatNames[index].map(name => {
+        const model = copyModel(nodes[name]);
+        model.position.set(0, -0.24, 0.03);
+        model.rotation.set(0, Math.PI, 0);
+        model.scale.set(3.02 * slot.layout.bodyScale, 1.23, 1.68);
+        slot.seat.add(model);
+        return model;
+      });
+      slot.simple.visible = false;
+    }
   }
 
   function riderMap(rider) {
@@ -104,43 +198,66 @@ export function createMirror(renderer, art) {
     const key = reverse ? 'ters-' + rider.art : rider.art;
     if (!maps.has(key)) {
       const map = art.texture(key);
-      if (!reverse) {
-        map.repeat.set(0.5, 0.49);
-        map.offset.set(0, 0.51);
-      }
-      maps.set(key, map);
+      const pixels = reverse ? 384 : 768;
+      const cropHeight = reverse ? 359 : 224;
+      const cropWidth = reverse ? 379 : 284;
+      const cropTop = reverse ? 17 : 26;
+      const headPixels = reverse ? 223 : headSource[rider.art] ?? 108;
+      map.repeat.set(cropWidth / pixels, cropHeight / pixels);
+      map.offset.set((384 - cropWidth) / (2 * pixels), 1 - (cropTop + cropHeight) / pixels);
+      maps.set(key, { map, cropHeight, cropWidth, headPixels });
     }
     return maps.get(key);
   }
 
+  const tint = new THREE.Color();
   return {
     seatPoints: seats.map(seat => seat.point),
-    render(view, rect) {
+    setCabin,
+    render(view, rect, frame, streetLight) {
       const reflectionLost = view.ending === 'mirror';
-      light.intensity = view.dark ? 0.15 : view.phase === 'dawn' ? 2.9 : 1.82;
-      aisle.intensity = view.dark ? 0 : 9 + Math.sin(view.time * 1.65) * 2.2;
-      for (let index = 0; index < seats.length; index++) {
-        const seat = seats[index];
+      const dim = view.dark ? 0.21 : view.phase === 'dawn' ? 1.16 : 0.78 + streetLight * 0.28;
+      light.intensity = 1.9 * dim;
+      aisle.intensity = 8 * dim;
+      tint.setRGB(0.91, 1, 0.86);
+      tintCabin(modelMaterials, dim, tint);
+      const glance = view.omen === 'glance' ? view.board.findIndex(rider => rider?.kind === 'human') : -1;
+      for (const [index, slot] of seats.entries()) {
         const rider = reflectionLost ? null : view.board[index];
         const absent = rider?.kind === 'absent';
-        seat.rider.visible = Boolean(rider && !absent);
-        seat.cushion.scale.y = absent ? 0.068 : 0.18;
-        seat.cushion.position.y = absent ? 0.016 : 0.055;
-        seat.dent.visible = absent;
-        seat.condensation.visible = absent;
-        if (seat.rider.visible) {
-          const material = seat.rider.material;
-          const map = riderMap(rider);
-          if (material.map !== map) {
-            material.map = map;
-            material.needsUpdate = true;
-          }
-          material.color.setScalar(view.dark ? 0.15 : view.phase === 'dawn' ? 1 : 0.87);
+        slot.sprite.visible = Boolean(rider && !absent);
+        slot.cushion.scale.y = absent ? 0.066 : 0.18;
+        slot.cushion.position.y = absent ? 0.014 : 0.075;
+        slot.dent.visible = absent;
+        slot.condensation.visible = absent;
+        if (slot.normalModel) {
+          slot.normalModel.visible = !absent;
+          slot.sunkModel.visible = absent;
         }
+        if (!slot.sprite.visible) continue;
+        const { map, cropHeight, cropWidth, headPixels } = riderMap(rider);
+        const material = slot.sprite.material;
+        if (material.map !== map) {
+          material.map = map;
+          material.needsUpdate = true;
+        }
+        const headHeight = slot.layout.head * height;
+        const spriteHeight = headHeight * cropHeight / headPixels;
+        const humanMotion = rider.kind === 'human' && view.phase === 'road' && !reducedMotion.matches;
+        const lean = humanMotion ? Math.sin(view.time * 2.45 + index * 1.3) : 0;
+        const turn = index === glance && !reducedMotion.matches ?
+          Math.sin(Math.PI * Math.min(1, view.omenTime / TUNING.omenLength)) : 0;
+        slot.swivel.value = turn;
+        slot.sprite.scale.set(spriteHeight * cropWidth / cropHeight * 0.84, spriteHeight, 1);
+        slot.sprite.position.x = lean * 0.04 + turn * 0.07;
+        slot.sprite.position.y = slot.top + lean * 0.016;
+        material.rotation = lean * 0.031 - turn * 0.16;
+        material.color.setRGB(1.02 * dim, 1.08 * dim, 0.96 * dim);
       }
       renderer.setRenderTarget(target);
+      renderer.clear();
       renderer.render(cabin, camera);
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(frame);
       renderer.setViewport(rect.x, rect.y, rect.w, rect.h);
       renderer.setScissor(rect.x, rect.y, rect.w, rect.h);
       renderer.setScissorTest(true);
@@ -149,12 +266,12 @@ export function createMirror(renderer, art) {
     },
     dispose() {
       target.dispose();
-      for (const map of maps.values()) map.dispose();
+      for (const { map } of maps.values()) map.dispose();
+      for (const slot of seats) slot.sprite.material.dispose();
+      for (const material of [...shellMaterials, ...modelMaterials.keys(), fogMaterial, displayMaterial]) material.dispose();
+      fogMap.dispose();
       box.dispose();
-      cabin.traverse(node => node.material?.dispose());
-      fogMaterial.map.dispose();
-      surface.dispose();
-      screen.children[0].material.dispose();
+      display.dispose();
     }
   };
 }

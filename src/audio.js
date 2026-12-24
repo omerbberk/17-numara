@@ -8,6 +8,9 @@ export function createAudio(muted) {
   let radio;
   let noise;
   let motor;
+  let motorFilter;
+  let nextBeat = 0;
+  let impactAtStop = -1;
   const effects = new Set();
 
   function filter(type, frequency, q = 0.7) {
@@ -46,7 +49,8 @@ export function createAudio(muted) {
       motor.frequency.value = 31;
       engine = context.createGain();
       engine.gain.value = 0;
-      motor.connect(filter('lowpass', 117)).connect(engine).connect(master);
+      motorFilter = filter('lowpass', 117);
+      motor.connect(motorFilter).connect(engine).connect(master);
       motor.start();
       roadNoise = loop(2800, 0, 'highpass');
       radio = loop(1720, 0, 'bandpass');
@@ -105,18 +109,28 @@ export function createAudio(muted) {
     },
     reset() {
       for (const source of effects) source.stop();
+      nextBeat = 0;
+      impactAtStop = -1;
     },
     update(view, active) {
       if (!context || context.state !== 'running') return;
       const driving = view.phase === 'road' && !view.braking;
       const outside = view.phase !== 'strike' && view.phase !== 'result';
       const now = context.currentTime;
-      motor.frequency.setTargetAtTime(driving ? 41 + Math.sin(view.time * 1.3) * 3 : 29, now, 0.15);
-      engine.gain.setTargetAtTime(active && outside ? view.calm ? 0.014 : driving ? 0.115 : 0.064 : 0, now, 0.13);
-      roadNoise.gain.setTargetAtTime(active && outside ? view.calm ? 0.009 : 0.033 + view.door * 0.049 : 0, now, 0.16);
-      radio.gain.setTargetAtTime(active && outside && !view.calm && !view.dark ? 0.028 : 0, now, 0.08);
+      const silent = view.hush || view.calm;
+      const breathing = view.omen === 'breath';
+      motor.frequency.setTargetAtTime((driving ? 37 + Math.sin(view.time * 1.3) * 2 : 29) - view.danger * 8, now, 0.15);
+      motorFilter.frequency.setTargetAtTime(119 - view.danger * 50, now, 0.16);
+      engine.gain.setTargetAtTime(active && outside ? silent ? 0.012 : driving ? 0.105 : 0.063 : 0, now, 0.13);
+      roadNoise.gain.setTargetAtTime(active && outside ? silent ? 0.004 : 0.028 + view.door * 0.038 : 0, now, 0.16);
+      radio.gain.setTargetAtTime(active && outside && !silent && !view.dark && !breathing ? 0.024 : 0, now, 0.08);
+      if (view.heartbeat && outside && !muted && !view.hush && view.time >= nextBeat) {
+        nextBeat = view.time + 0.76;
+        tone(63, 37, 0.16, 0.24);
+        tone(54, 31, 0.18, 0.16, 'sine', 0.20);
+      }
     },
-    event(event) {
+    event(event, view) {
       if (!context || context.state !== 'running' || muted) return;
       switch (event.type) {
         case 'approach':
@@ -133,26 +147,39 @@ export function createAudio(muted) {
           break;
         case 'footstep':
         case 'alight':
-          air(0.15, 0.12, 380);
-          tone(61, 35, 0.11, 0.08);
+          if (view.hush) break;
+          air(0.15, 0.096, 380);
+          tone(61, 35, 0.11, 0.068);
           break;
         case 'window':
-          tone(172, 54, 0.19, 0.36, 'triangle');
-          air(0.14, 0.22, 1620);
-          tone(203, 51, 0.16, 0.16, 'triangle', 0.14);
+          if (impactAtStop !== view.stopIndex && view.phase !== 'strike') {
+            impactAtStop = view.stopIndex;
+            tone(172, 54, 0.19, 0.36, 'triangle');
+            air(0.14, 0.22, 1620);
+          }
           break;
         case 'blink':
-          air(0.083, 0.22, 2500);
-          tone(113, 49, 0.13, 0.19, 'triangle');
+          if (view.hush) break;
+          air(0.083, 0.13, 2500);
+          tone(113, 49, 0.13, 0.10, 'triangle');
           break;
         case 'eject':
           air(TUNING.ejectLength, 0.19, 620);
           tone(129, 34, 0.42, 0.16, 'triangle');
           break;
-        case 'caught':
-          air(TUNING.strikeLength, 0.43, 740);
-          tone(125, 35, 0.65, 0.26, 'sawtooth');
+        case 'breath':
+          if (!view.hush) {
+            air(0.83, 0.16, 650, 'bandpass', 0.34);
+            air(0.54, 0.12, 1250, 'bandpass', 0.61);
+          }
           break;
+        case 'reveal': {
+          const gain = impactAtStop === view.stopIndex ? 0.29 : 1;
+          impactAtStop = view.stopIndex;
+          air(TUNING.strikeLength, 0.41 * gain, 740);
+          tone(125, 35, 0.65, 0.24 * gain, 'sawtooth');
+          break;
+        }
       }
     },
     dispose() {

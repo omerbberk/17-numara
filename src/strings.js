@@ -1,7 +1,7 @@
 export const strings = {
   tr: {
     game: 'Son Dolmuş', sign: 'SON SEFER', intro: 'Kasım gecesi. Son sefer senin.',
-    rules: ['İnsanları al. Yaratık yaklaşmadan KAPI’ya bas.', 'Aynada ters oturanı ya da boş görünen dolu koltuğu indir.'],
+    rule: 'İnsanları al. Yaratık yaklaşmadan KAPI’ya bas.', warning: 'Ani korku içerir. Sesle oyna.',
     start: 'Kontağı çevir', retry: 'Tekrar oyna', share: 'Paylaş', copied: 'Bağlantı kopyalandı',
     shareLink: 'Tur bağlantısı', door: 'KAPI', doorHelp: 'Kapat ve yürü', seat: 'Koltuk',
     count: 'YOLCU', soundOff: 'Sesi aç', soundOn: 'Sesi kapat', mirrorLabel: 'Dikiz aynası',
@@ -22,7 +22,7 @@ export const strings = {
   },
   en: {
     game: 'Last Minibus', sign: 'LAST RUN', intro: 'A November night. The last run is yours.',
-    rules: ['Pick up people. Press DOOR before a creature reaches you.', 'Tap backward riders or occupied seats that look empty in the mirror.'],
+    rule: 'Pick up people. Press DOOR before a creature reaches you.', warning: 'Contains jumpscares. Play with sound.',
     start: 'Start the engine', retry: 'Play again', share: 'Share', copied: 'Link copied',
     shareLink: 'Run link', door: 'DOOR', doorHelp: 'Close and drive', seat: 'Seat',
     count: 'RIDERS', soundOff: 'Unmute', soundOn: 'Mute', mirrorLabel: 'Rearview mirror',

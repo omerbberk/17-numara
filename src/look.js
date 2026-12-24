@@ -1,0 +1,197 @@
+import * as THREE from 'three';
+import { seededRandom } from './stops.js';
+
+const vertex = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+
+export function createLook(renderer) {
+  const frame = new THREE.WebGLRenderTarget(1, 1, {
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
+  });
+  const camera = new THREE.Camera();
+  const quad = new THREE.PlaneGeometry(2, 2);
+  const outside = new THREE.Scene();
+  const finish = new THREE.Scene();
+  const street = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, vertexShader: vertex,
+    uniforms: {
+      plate: { value: null }, reveal: { value: 0 }, anchor: { value: new THREE.Vector2() },
+      aspect: { value: 1 }, travel: { value: 0 }, lamp: { value: 0 }, time: { value: 0 },
+      dawn: { value: 0 }
+    },
+    fragmentShader: `
+      uniform sampler2D plate;
+      uniform float reveal, aspect, travel, lamp, time, dawn;
+      uniform vec2 anchor;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main() {
+        vec2 pos = vUv - anchor;
+        float fitY = min(0.54 / max(anchor.y, 0.01), 0.46 / max(1.0 - anchor.y, 0.01));
+        vec2 art = vec2(0.50 + pos.x * min(1.05, aspect / 1.77778) * 0.69, 0.54 + pos.y * fitY);
+        art = clamp(art, 0.003, 0.997);
+        vec3 painted = texture2D(plate, art).rgb;
+        float drift = vUv.x * 4.0 + travel * 2.9;
+        float silhouettes = hash(vec2(floor(drift), 4.0));
+        float skyline = smoothstep(0.05, 0.095, fract(drift)) * step(pos.y, 0.02 + silhouettes * 0.23);
+        float glow = exp(-dot(vec2(pos.x * aspect - (lamp - 0.5) * 0.72, pos.y - 0.18),
+          vec2(pos.x * aspect - (lamp - 0.5) * 0.72, pos.y - 0.18)) * 35.0);
+        float pulse = pow(max(0.0, sin(3.14159 * lamp)), 6.0);
+        float wet = step(vUv.y, anchor.y) * pow(max(0.0, 1.0 - abs(pos.x * aspect - (lamp - 0.5) * 0.72) * 6.0), 3.0);
+        wet *= 0.23 + 0.77 * hash(vec2(floor(gl_FragCoord.y * 0.35), floor(travel * 9.0)));
+        vec3 night = vec3(0.003, 0.006, 0.005) + skyline * vec3(0.002, 0.006, 0.003)
+          + pulse * (glow * 0.047 + wet * 0.036) * vec3(0.76, 0.83, 0.43);
+        float spill = exp(-dot(pos * vec2(aspect, 0.9), pos * vec2(aspect, 0.9)) * 2.6);
+        painted *= mix(0.52 + spill * 0.47, 1.05, dawn);
+        gl_FragColor = vec4(mix(night, painted, reveal), 1.0);
+        #include <colorspace_fragment>
+      }`
+  });
+  const post = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, vertexShader: vertex,
+    uniforms: {
+      source: { value: frame.texture }, time: { value: 0 }, dark: { value: 0 }, dawn: { value: 0 },
+      pixel: { value: new THREE.Vector2() }
+    },
+    fragmentShader: `
+      uniform sampler2D source;
+      uniform float time, dark, dawn;
+      uniform vec2 pixel;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float ordered(vec2 p) {
+        vec2 a = mod(floor(p), 2.0);
+        vec2 b = mod(floor(p * 0.5), 2.0);
+        return (4.0 * (2.0 * a.x + 3.0 * a.y - 4.0 * a.x * a.y) +
+          2.0 * b.x + 3.0 * b.y - 4.0 * b.x * b.y + 0.5) / 16.0;
+      }
+      void main() {
+        vec3 color = texture2D(source, vUv).rgb;
+        float split = pixel.x * dark * 1.5;
+        color.r = texture2D(source, vUv + vec2(split, 0.0)).r;
+        color.b = texture2D(source, vUv - vec2(split, 0.0)).b;
+        color = pow(max(color, 0.0), vec3(0.80));
+        color *= mix(vec3(0.82, 1.0, 0.86), vec3(1.06, 0.96, 0.87), dawn);
+        float vignette = 1.0 - smoothstep(0.23, 0.76, length((vUv - 0.5) * vec2(1.0, 0.84))) * 0.48;
+        color *= vignette;
+        float noise = hash(gl_FragCoord.xy + floor(time * 12.0) * 17.0) - 0.5;
+        color += noise * 0.011;
+        color = floor(max(color, 0.0) * 55.0 + ordered(gl_FragCoord.xy)) / 55.0;
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`
+  });
+  for (const [scene, material] of [[outside, street], [finish, post]]) {
+    const mesh = new THREE.Mesh(quad, material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+  }
+
+  return {
+    frame,
+    resize(width, height) {
+      frame.setSize(width, height);
+      post.uniforms.pixel.value.set(1 / width, 1 / height);
+    },
+    begin(plate, view, anchor, travel, lamp, aspect) {
+      const uniforms = street.uniforms;
+      uniforms.plate.value = plate;
+      uniforms.anchor.value.copy(anchor);
+      uniforms.aspect.value = aspect;
+      uniforms.travel.value = travel;
+      uniforms.lamp.value = lamp;
+      uniforms.time.value = view.time;
+      uniforms.reveal.value = view.phase === 'road' ? 0 : view.phase === 'approach' ?
+        THREE.MathUtils.smoothstep(view.seconds, 0, 0.95) : 1;
+      uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;
+      renderer.setRenderTarget(frame);
+      renderer.clear();
+      renderer.render(outside, camera);
+      renderer.clearDepth();
+    },
+    composite(view) {
+      post.uniforms.time.value = view.time;
+      post.uniforms.dark.value = view.dark ? 1 : 0;
+      post.uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;
+      renderer.setRenderTarget(null);
+      renderer.render(finish, camera);
+    },
+    dispose() {
+      frame.dispose();
+      quad.dispose();
+      street.dispose();
+      post.dispose();
+    }
+  };
+}
+
+export function createSurfaceMaps() {
+  const random = seededRandom(31337);
+  function canvas(w, h) {
+    const image = document.createElement('canvas');
+    [image.width, image.height] = [w, h];
+    return image.getContext('2d');
+  }
+  const vinyl = canvas(128, 128);
+  vinyl.fillStyle = '#818577';
+  vinyl.fillRect(0, 0, 128, 128);
+  for (let index = 0; index < 8500; index++) {
+    const shade = Math.floor(55 + random() * 115);
+    vinyl.fillStyle = `rgb(${shade} ${shade} ${shade} / 30%)`;
+    vinyl.fillRect(random() * 128, random() * 128, 1 + random() * 2, 1 + random() * 2);
+  }
+  for (let index = 0; index < 48; index++) {
+    const x = random() * 128;
+    const y = random() * 128;
+    vinyl.fillStyle = index % 2 ? '#22251934' : '#c3bca540';
+    vinyl.fillRect(x, y, 3 + random() * 22, 1);
+  }
+
+  const residue = canvas(192, 192);
+  const mist = residue.createRadialGradient(98, 89, 3, 98, 89, 91);
+  mist.addColorStop(0, '#b5cbb275');
+  mist.addColorStop(0.65, '#adbaa54c');
+  mist.addColorStop(1, '#a1b5a000');
+  residue.fillStyle = mist;
+  residue.fillRect(0, 0, 192, 192);
+  for (let index = 0; index < 1800; index++) {
+    const x = random() * 192;
+    const y = random() * 192;
+    const radius = Math.hypot((x - 98) / 98, (y - 89) / 89);
+    if (radius > 0.9) continue;
+    residue.fillStyle = index % 2 ? '#c7d3bb75' : '#37483e49';
+    residue.fillRect(x, y, 0.5 + random() * 1.3, 0.6 + random() * 2);
+  }
+  residue.save();
+  residue.translate(93, 105);
+  residue.rotate(-0.32);
+  residue.fillStyle = '#c6d5b678';
+  residue.beginPath();
+  residue.ellipse(0, 0, 22, 24, 0, 0, Math.PI * 2);
+  residue.fill();
+  residue.lineCap = 'round';
+  for (const [x, y, endX, endY, size] of [[-16, -8, -29, -36, 8], [-13, -19, -17, -62, 7],
+    [-2, -21, -1, -69, 7], [8, -18, 13, -61, 7], [15, -12, 24, -45, 6]]) {
+    residue.beginPath();
+    residue.strokeStyle = '#b6c3aa87';
+    residue.lineWidth = size;
+    residue.moveTo(x, y);
+    residue.lineTo(endX, endY);
+    residue.stroke();
+  }
+  residue.restore();
+  residue.fillStyle = '#bec6ad46';
+  for (const [x, y, height] of [[71, 113, 38], [96, 126, 43], [118, 113, 16], [123, 119, 31]]) {
+    residue.fillRect(x, y, 1.4, height);
+  }
+  const surface = new THREE.CanvasTexture(vinyl.canvas);
+  surface.colorSpace = THREE.SRGBColorSpace;
+  surface.wrapS = surface.wrapT = THREE.RepeatWrapping;
+  const print = new THREE.CanvasTexture(residue.canvas);
+  print.colorSpace = THREE.SRGBColorSpace;
+  return { surface, print };
+}

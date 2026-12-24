@@ -34,6 +34,7 @@ export function createUI(art, signal, actions) {
   const face = byId('face');
   const caption = byId('caption');
   const result = byId('result');
+  const resultFace = byId('result-face');
   const lossList = byId('loss-list');
   const share = byId('share');
   const shareUrl = byId('share-url');
@@ -61,7 +62,7 @@ export function createUI(art, signal, actions) {
     document.documentElement.lang = locale;
     document.title = copy.game;
     const text = {
-      title: copy.game, 'intro-line': copy.intro, 'rule-door': copy.rules[0], 'rule-mirror': copy.rules[1],
+      title: copy.game, 'intro-line': copy.intro, 'rule-door': copy.rule, warning: copy.warning,
       start: copy.start, retry: copy.retry, sign: copy.sign, 'counter-label': copy.count,
       'door-label': copy.door, 'loss-label': copy.losses, share: copy.share
     };
@@ -89,7 +90,7 @@ export function createUI(art, signal, actions) {
     screen = next;
     game.dataset.screen = next;
     intro.hidden = next !== 'intro';
-    mirror.hidden = next !== 'play' && !(next === 'strike' && lastView?.ending === 'mirror');
+    mirror.hidden = next !== 'play';
     dashboard.hidden = next !== 'play';
     strike.hidden = next !== 'strike';
     result.hidden = next !== 'result';
@@ -101,6 +102,8 @@ export function createUI(art, signal, actions) {
     const key = locale + view.ending;
     if (resultKey === key) return;
     resultKey = key;
+    resultFace.hidden = !view.face;
+    if (view.face) resultFace.src = art.imageSource(view.face);
     setText(byId('end-title'), copy[view.ending === 'home' ? 'homeEnd' :
       view.ending === 'door' ? 'doorEnd' : 'mirrorEnd']);
     setText(byId('tally'), copy.tally(view.humansHome, view.humansPossible));
@@ -119,8 +122,9 @@ export function createUI(art, signal, actions) {
     if (view.phase === 'strike') {
       if (screen !== 'strike') face.src = art.imageSource(view.face);
       setScreen('strike');
-      // The empty reflection is visible for a beat before the face reaches the driver.
-      face.hidden = view.ending === 'mirror' && view.seconds < TUNING.mirrorReveal;
+      face.hidden = view.seconds < TUNING.strikeDark;
+      const zoom = Math.max(0, Math.min(1, (view.seconds - TUNING.strikeDark) / TUNING.strikeLength));
+      face.style.setProperty('--face-zoom', String(1.04 + zoom * 0.20));
     } else if (view.phase === 'result') {
       setScreen('result');
       showResult(view);
@@ -134,6 +138,7 @@ export function createUI(art, signal, actions) {
     setText(count, String(view.count).padStart(2, '0'));
     setText(status, view.canClose ? copy.doorHelp : view.braking ? copy.braking : copy[view.phase] ?? '');
     door.disabled = !view.canClose;
+    door.toggleAttribute('data-pressed', view.phase === 'closing' && view.seconds < 0.16);
     const captionActive = Boolean(captionKey && view.time < captionUntil);
     caption.hidden = !captionActive;
     if (captionActive) setText(caption, copy[captionKey]);
@@ -170,6 +175,15 @@ export function createUI(art, signal, actions) {
   }
 
   byId('cover').src = art.imageSource('kapak');
+  let preloadedFaces;
+  function warmFaces() {
+    if (preloadedFaces) return;
+    preloadedFaces = ['gulyabani', 'karakoncolos', 'alkarisi', 'yok'].map(name => {
+      const asset = new Image();
+      asset.src = art.imageSource('yuz-' + name);
+      return asset;
+    });
+  }
   on(language, 'click', () => {
     locale = locale === 'tr' ? 'en' : 'tr';
     copy = strings[locale];
@@ -230,6 +244,7 @@ export function createUI(art, signal, actions) {
       return { x: frame.left + frame.width * point.x, y: frame.top + frame.height * point.y };
     },
     begin(view) {
+      warmFaces();
       captionKey = undefined;
       lastRoute = null;
       resultKey = null;

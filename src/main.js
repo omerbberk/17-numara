@@ -25,6 +25,7 @@ let previous = null;
 let playing = false;
 let activated = false;
 let speed = 1;
+let paused = false;
 
 function newRound() {
   seed = fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
@@ -35,7 +36,7 @@ newRound();
 
 function unlock() {
   activated = true;
-  audio.start();
+  if (!paused) audio.start();
 }
 
 function start() {
@@ -52,12 +53,12 @@ function start() {
 }
 
 function door() {
-  if (playing) game.pressDoor();
+  if (playing && !paused) game.pressDoor();
 }
 
 const ui = createUI(art, signal, {
   start, door,
-  seat(index) { if (playing) game.tapSeat(index); },
+  seat(index) { if (playing && !paused) game.tapSeat(index); },
   sound(muted) {
     unlock();
     audio.setMuted(muted);
@@ -73,7 +74,7 @@ const ui = createUI(art, signal, {
 });
 
 function schedule() {
-  if (raf === null && playing && !document.hidden) {
+  if (raf === null && playing && !paused && !document.hidden) {
     raf = requestAnimationFrame(frame);
   }
 }
@@ -86,14 +87,14 @@ function cancel() {
 
 function frame(now) {
   raf = null;
-  if (document.hidden) return;
+  if (document.hidden || paused) return;
   const dt = previous === null ? 0 : (now - previous) / 1000 * speed;
   previous = now;
   game.step(dt);
   const view = game.view();
   for (const event of game.events) {
     ui.handle(event, view);
-    audio.event(event);
+    audio.event(event, view);
   }
   game.events.length = 0;
   ui.update(view);
@@ -107,7 +108,7 @@ function frame(now) {
 }
 
 function visibility() {
-  if (document.hidden) {
+  if (document.hidden || paused) {
     cancel();
     audio.pause();
   } else {
@@ -119,13 +120,37 @@ function visibility() {
 function resize() {
   if (!scene) return;
   scene.resize();
-  if (!playing && game.view().phase === 'result') scene.render(game.view(), 0);
+  if (paused || !playing && game.view().phase === 'result') scene.render(game.view(), 0);
 }
 
 try {
   scene = createScene(canvas, mirrorFrame, art);
 } catch {
   scene = null;
+}
+
+function onSpace(event) {
+  if (event.code !== 'Space' || !playing) return;
+  event.preventDefault();
+  if (event.type === 'keydown' && !event.repeat) door();
+}
+
+function pageHide(event) {
+  cancel();
+  if (event.persisted) {
+    audio.pause();
+    return;
+  }
+  window.removeEventListener('keydown', onSpace, true);
+  window.removeEventListener('keyup', onSpace, true);
+  window.removeEventListener('resize', resize);
+  document.removeEventListener('visibilitychange', visibility);
+  window.removeEventListener('pagehide', pageHide);
+  window.removeEventListener('pageshow', visibility);
+  controller.abort();
+  audio.dispose();
+  scene.dispose();
+  art.clear();
 }
 
 if (scene) {
@@ -137,33 +162,27 @@ if (scene) {
     audio.pause();
     ui.error('lostGl');
   }, { signal });
-  window.addEventListener('keydown', event => {
-    if (event.code !== 'Space' || !playing || event.repeat || event.defaultPrevented ||
-      (event.target instanceof HTMLButtonElement && event.target.id !== 'door')) return;
-    event.preventDefault();
-    door();
-  }, { signal });
-  window.addEventListener('resize', resize, { signal });
-  document.addEventListener('visibilitychange', visibility, { signal });
-  window.addEventListener('pagehide', event => {
-    cancel();
-    if (event.persisted) {
-      audio.pause();
-    } else {
-      controller.abort();
-      audio.dispose();
-      scene.dispose();
-      art.clear();
-    }
-  }, { signal });
-  window.addEventListener('pageshow', visibility, { signal });
+  window.addEventListener('keydown', onSpace, true);
+  window.addEventListener('keyup', onSpace, true);
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('pagehide', pageHide);
+  window.addEventListener('pageshow', visibility);
 } else {
   ui.error('noGl');
 }
 
 if (params.get('test') === '1') {
   window.__game = Object.freeze({
-    state: () => game.state(),
+    state: () => ({ ...game.state(), rows: scene?.headRows(game.view()) ?? [] }),
+    pause() {
+      paused = true;
+      visibility();
+    },
+    resume() {
+      paused = false;
+      visibility();
+    },
     seatPoint: index => ui.seatPoint(index),
     setSpeed(value) {
       if (Number.isFinite(value) && value > 0) speed = Math.min(value, 100);

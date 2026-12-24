@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS, seededRandom } from './stops.js';
 import { TUNING } from './sim.js';
+import { headRoom } from './framing.js';
 
 const palette = {
   kadin: ['#826b60', '#564039', '#c1a58a'],
@@ -256,6 +257,18 @@ export function createArt() {
 
 export function createActors(scene, art) {
   const maps = new Map();
+  const shadow = document.createElement('canvas');
+  shadow.width = 64;
+  shadow.height = 24;
+  const ctx = shadow.getContext('2d');
+  ctx.scale(1, 0.375);
+  const contact = ctx.createRadialGradient(32, 32, 0, 32, 32, 31);
+  contact.addColorStop(0, '#040806c9');
+  contact.addColorStop(1, '#04080600');
+  ctx.fillStyle = contact;
+  ctx.fillRect(0, 0, 64, 64);
+  const shadowMap = new THREE.CanvasTexture(shadow);
+
   function frameMap(name, frame) {
     const key = name + frame;
     if (!maps.has(key)) {
@@ -266,53 +279,140 @@ export function createActors(scene, art) {
     }
     return maps.get(key);
   }
-  const sprites = Array.from({ length: 6 }, () => {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.04 }));
-    sprite.center.set(0.5, 0.02);
-    sprite.visible = false;
-    scene.add(sprite);
-    return sprite;
-  });
-  const colors = new THREE.Color();
 
-  function show(sprite, actor, x, y, z, time, light, opacity = 1, walking = true) {
-    const step = time * (actor.art === 'yasli' ? 2.8 : 4.7);
-    sprite.material.map = frameMap(actor.art, walking ? Math.floor(step) % 2 : 0);
-    sprite.material.needsUpdate ||= !sprite.visible;
-    sprite.material.opacity = opacity;
-    sprite.material.color.copy(colors.setScalar(light));
-    const height = actor.art === 'gulyabani' ? 2.45 : actor.art === 'karakoncolos' ? 2.04 : 1.76;
-    sprite.scale.set(height * 0.5, height, 1);
-    sprite.position.set(x, y + (walking ? Math.abs(Math.sin(step * Math.PI)) * 0.042 : 0), z);
-    sprite.visible = true;
+  const slots = Array.from({ length: 7 }, () => {
+    const person = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.07 }));
+    person.center.set(0.5, 0.021);
+    const shade = new THREE.Sprite(new THREE.SpriteMaterial({ map: shadowMap, transparent: true, depthWrite: false }));
+    const reflection = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+    reflection.center.set(0.5, 0.02);
+    reflection.material.rotation = Math.PI;
+    reflection.material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        float foot = 1.0 - clamp(vMapUv.y, 0.0, 1.0);
+        diffuseColor.a *= foot * foot;
+      `);
+    };
+    // Float wet reflections underneath the opaque silhouettes.
+    shade.renderOrder = -2;
+    reflection.renderOrder = -1;
+    for (const sprite of [person, shade, reflection]) {
+      sprite.visible = false;
+      scene.add(sprite);
+    }
+    return { person, shade, reflection };
+  });
+  const ground = new THREE.Vector3();
+  const projected = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+
+  function pose(actor, time) {
+    const monster = actor.kind === 'hunter';
+    if (!monster) return { frame: Math.floor(time * (actor.art === 'yasli' ? 2.8 : 4.7)) % 2, distance: actor.distance, mobile: true };
+    const sample = Math.floor(time * TUNING.stalkFps);
+    const uneven = sample - [0, 1, 2, 0, 1, 0, 1, 2, 3, 0, 1][sample % 11];
+    const lag = (sample - uneven) / TUNING.stalkFps;
+    let distance = actor.distance + lag * 0.23;
+    if (actor.distance > 0.10 && actor.distance < 0.57) {
+      const hold = actor.art === 'alkarisi' ? 0.36 : 0.24;
+      distance = Math.ceil(distance / hold) * hold;
+    }
+    return { frame: actor.art === 'alkarisi' ? 0 : uneven % 2, distance: Math.min(1, distance), mobile: false };
+  }
+
+  function show(slot, actor, placement, camera, minTop) {
+    const { x, depth, base, time, light, opacity, frame, bob, walking } = placement;
+    ground.copy(base.threshold).addScaledVector(base.side, x).addScaledVector(base.out, depth);
+    ground.y -= 0.16;
+    projected.copy(ground).project(camera);
+    eye.copy(ground).applyMatrix4(camera.matrixWorldInverse);
+    const capacity = headRoom(camera, -eye.z, projected.y, minTop);
+    const normalHeight = actor.art === 'gulyabani' ? 2.34 : actor.art === 'karakoncolos' ? 1.25 : 1.76;
+    const height = Math.min(normalHeight, capacity);
+    if (height < 0.05) {
+      slot.person.visible = slot.shade.visible = slot.reflection.visible = false;
+      return;
+    }
+    const width = height * (actor.art === 'karakoncolos' ? 0.67 : 0.5);
+    const map = frameMap(actor.art, frame);
+    const material = slot.person.material;
+    if (material.map !== map) {
+      material.map = map;
+      slot.reflection.material.map = map;
+      material.needsUpdate = true;
+      slot.reflection.material.needsUpdate = true;
+    }
+    material.opacity = opacity;
+    material.color.setRGB(light * 0.89, light, light * 0.87);
+    slot.person.scale.set(width, height, 1);
+    slot.person.position.copy(ground);
+    slot.person.position.y += walking ? Math.abs(Math.sin(time * Math.PI * 4.4)) * bob : 0;
+    slot.person.visible = true;
+    slot.shade.position.copy(ground).addScaledVector(base.out, 0.065);
+    slot.shade.scale.set(width * 0.76, height * 0.12, 1);
+    slot.shade.material.opacity = opacity * 0.76;
+    slot.shade.visible = true;
+    slot.reflection.position.copy(ground).addScaledVector(base.out, 0.09);
+    slot.reflection.scale.set(width * 0.92, height * 0.32, 1);
+    slot.reflection.material.opacity = opacity * light * 0.18;
+    slot.reflection.material.color.setHex(0x9fa991);
+    slot.reflection.visible = true;
   }
 
   return {
-    update(view) {
+    update(view, base, camera, minTop, lamp, reduced) {
       let index = 0;
       for (const actor of view.outside) {
-        const distance = actor.distance;
+        const time = view.time + actor.index * 0.14;
+        const stalk = pose(actor, time);
         const atWindow = view.phase === 'closing' || view.phase === 'road';
-        const depart = view.phase === 'road' ? Math.min(10, view.seconds * 4.8) : 0;
-        const intercept = view.phase === 'road' ? 1 : atWindow ? Math.min(1, view.seconds / TUNING.windowHit) : 0;
-        const lane = (actor.index % 3 - 1) * 0.64 + Math.floor(actor.index / 3) * 0.3;
-        const windowDistance = distance * (1 - intercept);
-        const z = -2.18 - windowDistance * 12.4 - depart + actor.entry * 0.23;
-        const x = 0.42 + lane * (0.5 + 0.5 * windowDistance) + intercept * 0.46 + depart * 0.24 - actor.entry * 0.24;
-        show(sprites[index++], actor, x, -0.51, z, view.time + actor.index * 0.14,
-          0.34 + (1 - windowDistance) * 0.66,
-          Math.min(1, (1 - windowDistance) * 3.1) * (1 - depart * 0.085), !atWindow);
+        const depart = view.phase === 'road' ? Math.max(0, view.seconds - 0.9) * 5.5 : 0;
+        const intercept = view.phase === 'road' ? 1 : atWindow ?
+          Math.min(1, view.seconds / TUNING.windowHit) ** 4 : 0;
+        const lane = (actor.index % 3 - 1) * 0.47 + Math.floor(actor.index / 3) * 0.19;
+        const distance = stalk.distance * (1 - intercept);
+        const hunter = actor.kind === 'hunter';
+        const alongside = hunter && !reduced && view.phase === 'road' && view.seconds < 0.9;
+        const stride = alongside ? Math.sin(time * 16) * 0.095 : 0;
+        const light = (hunter ? 0.72 : 0.93) * (0.32 + 0.85 * (1 - distance));
+        show(slots[index++], actor, {
+          x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10 + stride,
+          depth: 0.16 + distance * 8.7 + depart - actor.entry * 0.11,
+          base, time, light, opacity: Math.min(1, (1 - distance) * 4) * Math.max(0, 1 - depart * 0.18),
+          frame: stalk.frame, bob: reduced ? 0 : 0.039, walking: stalk.mobile && !atWindow
+        }, camera, minTop);
       }
       for (const rider of view.ejections) {
-        if (rider.age > TUNING.ejectionVisible || index === sprites.length) continue;
-        show(sprites[index++], rider, 0.7 + rider.age * 0.55, -0.51, -2.8 - rider.age * 4.2,
-          view.time, rider.kind === 'human' ? 0.84 : 0.36, 1 - rider.age / TUNING.ejectionVisible, view.phase === 'dawn');
+        if (rider.age > TUNING.ejectionVisible || index === slots.length) continue;
+        show(slots[index++], rider, {
+          x: 0.10 + rider.age * 0.75, depth: 0.32 + rider.age * 3.0,
+          base, time: view.time, light: rider.kind === 'human' ? 0.82 : 0.36,
+          opacity: 1 - rider.age / TUNING.ejectionVisible, frame: 0, bob: 0, walking: false
+        }, camera, minTop);
       }
-      for (; index < sprites.length; index++) sprites[index].visible = false;
+      if (view.omen === 'figure' && index < slots.length) {
+        const secondLamp = view.omenTime > 1.17;
+        const pulse = Math.sin(Math.PI * Math.min(1, (view.omenTime % 1.17) / 1.17)) ** 4;
+        show(slots[index++], { art: 'bekci' }, {
+          x: secondLamp ? 0.21 : -0.52, depth: secondLamp ? 2.05 : 4.8,
+          base, time: view.time, light: 0.35 + 0.32 * lamp, opacity: pulse * 0.79,
+          frame: 0, bob: 0, walking: false
+        }, camera, minTop);
+      }
+      for (; index < slots.length; index++) {
+        const { person, shade, reflection } = slots[index];
+        person.visible = shade.visible = reflection.visible = false;
+      }
     },
     dispose() {
       for (const texture of maps.values()) texture.dispose();
-      for (const sprite of sprites) sprite.material.dispose();
+      for (const { person, shade, reflection } of slots) {
+        person.material.dispose();
+        shade.material.dispose();
+        reflection.material.dispose();
+      }
+      shadowMap.dispose();
     }
   };
 }

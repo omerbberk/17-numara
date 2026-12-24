@@ -142,3 +142,60 @@ test('Elapsed simulation time is independent of how steps are partitioned', () =
   assert.deepEqual(small.state(), large.state());
   assert.deepEqual(small.events, large.events);
 });
+
+test('The old seat still ejects the moved imposter for 300 ms', () => {
+  const game = createGame({ seed: 123, startStop: 3 });
+  game.step(TUNING.approach + TUNING.opening + TUNING.walkMax);
+  const original = game.state().aboard.find(rider => rider.kind === 'absent').seat;
+  assert(game.pressDoor());
+  game.step(TUNING.closing + TUNING.blinkEvery + TUNING.mirrorGrace);
+  assert(!game.state().aboard.some(rider => rider.seat === original && rider.kind === 'absent'));
+  assert(game.tapSeat(original));
+  assert.equal(game.state().count, 1);
+  assert(game.state().aboard.every(rider => rider.kind === 'human'));
+});
+
+test('The previous seat no longer targets the imposter after the grace period', () => {
+  const game = createGame({ seed: 123, startStop: 3 });
+  game.step(TUNING.approach + TUNING.opening + TUNING.walkMax);
+  const original = game.state().aboard.find(rider => rider.kind === 'absent').seat;
+  assert(game.pressDoor());
+  game.step(TUNING.closing + TUNING.blinkEvery + TUNING.mirrorGrace + TUNING.fixedStep);
+  assert(!game.tapSeat(original));
+  assert(game.state().aboard.some(rider => rider.kind === 'absent'));
+});
+
+test('The 300 ms grace protects the human swapped into the old seat', () => {
+  const game = createGame({ seed: 123 });
+  for (let tick = 0; tick < 8000; tick++) {
+    const state = game.state();
+    if (state.phase === 'road' && state.stopIndex === 2) break;
+    safeDoor(game, state);
+    game.step(0.01);
+  }
+  game.step(2 * TUNING.blinkEvery);
+  const before = game.state();
+  assert(before.aboard.some(rider => rider.seat === 3 && rider.kind === 'human'));
+  assert(before.aboard.some(rider => rider.seat === 0 && rider.kind === 'absent'));
+  assert(game.tapSeat(3));
+  assert(game.state().aboard.every(rider => rider.kind === 'human'));
+  assert.equal(game.state().count, before.count - 1);
+});
+
+test('A loss holds black for 100 ms and keeps the face for another 800 ms', () => {
+  const game = createGame({ seed: 123, startStop: 2 });
+  const hunter = createStops(123, TUNING)[1].arrivals[1];
+  while (game.state().phase !== 'strike') {
+    assert(game.view().time < TUNING.approach + TUNING.opening + hunter.arrival + TUNING.fixedStep);
+    game.step(TUNING.fixedStep);
+  }
+  game.step(TUNING.strikeDark - TUNING.fixedStep);
+  assert(!game.events.some(event => event.type === 'reveal'));
+  game.step(TUNING.fixedStep);
+  assert(game.events.some(event => event.type === 'reveal'));
+  game.step(TUNING.strikeLength - TUNING.fixedStep);
+  assert.equal(game.state().phase, 'strike');
+  game.step(TUNING.fixedStep);
+  assert.equal(game.state().phase, 'result');
+  assert.equal(game.view().face, 'yuz-gulyabani');
+});
