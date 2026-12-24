@@ -18,7 +18,7 @@ const palette = {
   carsamba: ['#6b6558', '#332f2a', '#a39a86']
 };
 
-const heights = { gulyabani: 2.34, itbarak: 2.12, hortlak: 1.86, alkarisi: 1.8, carsamba: 1.74, karakoncolos: 1.25 };
+const heights = { gulyabani: 2.34, itbarak: 2.12, hortlak: 1.86, alkarisi: 1.8, carsamba: 1.74, karakoncolos: 1.95 };
 
 function path(ctx, color, points) {
   ctx.fillStyle = color;
@@ -358,7 +358,7 @@ export function createActors(scene, art) {
       slot.person.visible = slot.shade.visible = slot.reflection.visible = false;
       return;
     }
-    const width = height * (actor.art === 'karakoncolos' ? 0.67 : 0.5);
+    const width = height * 0.5;
     const map = frameMap(artName, frame);
     const material = slot.person.material;
     if (material.map !== map) {
