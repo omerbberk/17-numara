@@ -14,6 +14,7 @@
 | `Door_Front`, `Door_Rear` | Katlanır kapının iki kanadı, dönme noktası menteşede, kapalı hâlde. Üst yarıları cam: `Door_Front_Glass`, `Door_Rear_Glass` |
 | `Seat_0` … `Seat_8` | Koltuklar. Sıra 0 en önde: `Seat_0` ve `Seat_1` solda, `Seat_2` sağda; sonra 3-4-5, 6-7-8. Dönme noktası minder ortasında, zeminde |
 | `SeatSunk_0` … `SeatSunk_8` | Aynı koltuğun minderi çökmüş hâli, aynı konumda, oyunda gizli başlar |
+| `Seat_Driver` | Şoför koltuğu, başlığıyla birlikte ayrı düğüm. Oyunda aynadan ve şoför gözünden gizlenir |
 | `Dash` | Göğüs, gösterge, "KAPI" düğmesi yuvası |
 | `Wheel` | Direksiyon, dönme noktası merkezde |
 | `Mirror_Frame` | Dikiz aynası çerçevesi, aynası boş |

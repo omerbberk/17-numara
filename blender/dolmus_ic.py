@@ -13,6 +13,7 @@ import tempfile
 import time
 import traceback
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -27,6 +28,7 @@ GLASS_COLOR = "Yagmur"
 REQUIRED = {
     "Cabin", "Glass", "Door_Front", "Door_Rear", "Door_Front_Glass", "Door_Rear_Glass",
     "Dash", "Wheel", "Mirror_Frame", "Bead", "Eye_Driver", "Eye_Mirror", "Door_Threshold",
+    "Seat_Driver",
 } | {f"{prefix}_{i}" for prefix in ("Seat", "SeatSunk") for i in range(9)}
 
 
@@ -681,7 +683,9 @@ def empty(name, location):
 def make_cabin(materials):
     rng = random.Random(SEED)
     body, windows = cabin(rng)
-    seat(body, (-0.46, 1.535, 0.0), 0.49, 0.027, driver=True)
+    driver_pivot = (-0.46, 1.535, 0.0)
+    driver_seat = Mesh("Seat_Driver", driver_pivot)
+    seat(driver_seat, driver_pivot, 0.49, 0.027, driver=True)
 
     # Yıpranan kauçuk paspasın altından çıkan, birbirini örten çamur izleri.
     for i in range(13):
@@ -729,7 +733,7 @@ def make_cabin(materials):
     mirror = empty("Eye_Mirror", MIRROR_EYE)
     aim(mirror, (0.004, -0.72, 0.64))
     threshold = empty("Door_Threshold", (DOOR_X, (DOOR_HEAD + DOOR_TAIL) / 2, 0.0))
-    return objects, glass, doors, seats, (driver, mirror, threshold)
+    return objects, glass, doors, seats, driver_seat.build(materials), (driver, mirror, threshold)
 
 
 def configure_scene(scene, samples, gpu):
@@ -789,6 +793,8 @@ def lighting():
          (0.67, 1.0, 0.67), 0.55, 0.056)
     area("Kapıdaki sodyum", (2.34, 1.27, 2.00), (-0.52, 1.24, 0.23), 54.0,
          (1.0, 0.76, 0.38), 0.50, 0.32)
+    area("Arka tavan ışığı", (0.03, -0.57, 1.75), (0.0, -1.51, 0.59), 1.7,
+         (0.49, 0.66, 1.0), 0.58, 0.30)
 
 
 def exterior(materials):
@@ -799,12 +805,26 @@ def exterior(materials):
     return road.build(materials)
 
 
-def unwrap_and_bake(source, glass, size):
+def bake_atlas_region(obj, size, *, clear):
+    select([obj])
+    result = bpy.ops.object.bake(
+        type="COMBINED", target="IMAGE_TEXTURES", save_mode="INTERNAL", uv_layer="Atlas",
+        pass_filter={"DIRECT", "INDIRECT", "COLOR", "DIFFUSE", "GLOSSY", "EMIT"},
+        use_clear=clear, use_selected_to_active=False,
+        margin_type="EXTEND", margin=1 if size == 512 else 3,
+    )
+    if "FINISHED" not in result:
+        raise RuntimeError(f"Cycles atlası pişiremedi: {obj.name}.")
+
+
+def unwrap_and_bake(source, glass, driver_seat, size):
     bpy.context.view_layer.update()
     combined = Mesh("Kabin bake")
     finishes = {}
     slices = []
-    for obj in source:
+    # Şoför koltuğu atlasın yerleşimine katılır, kabinden sonra ayrı pişirilir.
+    surfaces = [*source, driver_seat]
+    for obj in surfaces:
         mesh = obj.data
         matrix = obj.matrix_world
         start = len(combined.vertices)
@@ -836,9 +856,22 @@ def unwrap_and_bake(source, glass, size):
     packed = array("f", [0.0]) * sum(slices)
     proxy.data.uv_layers.active.uv.foreach_get("vector", packed)
     offset = 0
-    for obj, count in zip(source, slices):
+    for obj, count in zip(surfaces, slices):
         obj.data.uv_layers.new(name="Atlas").uv.foreach_set("vector", packed[offset:offset + count])
         offset += count
+
+    # UV adaları yerlerinde kalır. Kabin pişerken şoför koltuğu sahneden çıkar.
+    body_vertex_count = len(combined.vertices) - len(driver_seat.data.vertices)
+    edit_mesh = bmesh.new()
+    try:
+        edit_mesh.from_mesh(proxy.data)
+        edit_mesh.verts.ensure_lookup_table()
+        driver_vertices = [edit_mesh.verts[i] for i in range(body_vertex_count, len(edit_mesh.verts))]
+        bmesh.ops.delete(edit_mesh, geom=driver_vertices, context="VERTS")
+        edit_mesh.to_mesh(proxy.data)
+    finally:
+        edit_mesh.free()
+    proxy.data.update()
 
     image = bpy.data.images.new("Kabin Lineer", width=size, height=size, alpha=False, float_buffer=True)
     image.colorspace_settings.name = "Linear Rec.709"
@@ -848,14 +881,9 @@ def unwrap_and_bake(source, glass, size):
         node.select = True
         material.node_tree.nodes.active = node
 
-    result = bpy.ops.object.bake(
-        type="COMBINED", target="IMAGE_TEXTURES", save_mode="INTERNAL", uv_layer="Atlas",
-        pass_filter={"DIRECT", "INDIRECT", "COLOR", "DIFFUSE", "GLOSSY", "EMIT"},
-        use_clear=True, use_selected_to_active=False,
-        margin_type="EXTEND", margin=1 if size == 512 else 3,
-    )
-    if "FINISHED" not in result:
-        raise RuntimeError("Cycles atlası pişiremedi.")
+    bake_atlas_region(proxy, size, clear=True)
+    driver_seat.hide_render = False
+    bake_atlas_region(driver_seat, size, clear=False)
 
     bpy.data.objects.remove(proxy, do_unlink=True)
     for obj in [*source, *glass]:
@@ -937,7 +965,7 @@ def clean_jpeg(path):
     raise RuntimeError("JPEG atlasının görüntü bloğu eksik.")
 
 
-def preview(scene, scratch, eyes):
+def preview(scene, scratch, eyes, driver_seat):
     scene.view_settings.view_transform = "Standard"
     scene.render.resolution_x = 960
     scene.render.resolution_y = 540
@@ -957,6 +985,7 @@ def preview(scene, scratch, eyes):
     obj = place(bpy.data.objects.new("Kontrol kamerası", camera_data))
     scene.camera = obj
     for (name, fov), eye in zip((("sofor", 88), ("ayna", 97)), eyes):
+        driver_seat.hide_render = name == "ayna"
         obj.matrix_world = eye.matrix_world.copy()
         camera_data.angle = math.radians(fov)
         path = scratch / f"{name}.png"
@@ -964,6 +993,7 @@ def preview(scene, scratch, eyes):
         if "FINISHED" not in bpy.ops.render.render(write_still=True) or not path.is_file():
             raise RuntimeError(f"Önizleme üretilemedi: {name}.png")
         clean_png(path)
+    driver_seat.hide_render = False
 
 
 def verify_glb(path, expected_triangles, atlas_size):
@@ -1097,19 +1127,19 @@ def main():
     print(f"Kabin hazırlanıyor ({size}×{size}, {samples} örnek).", flush=True)
     materials = make_surfaces()
     materials["Glass"] = clear_glass()
-    source, glass, doors, seats, markers = make_cabin(materials)
+    source, glass, doors, seats, driver_seat, markers = make_cabin(materials)
     lighting()
     exterior(materials)
     with tempfile.TemporaryDirectory(prefix=".dolmus-", dir=ROOT) as directory:
         scratch = Path(directory)
         print("Kabin ışığı atlasa pişiriliyor.", flush=True)
-        image = unwrap_and_bake(source, glass, size)
+        image = unwrap_and_bake(source, glass, driver_seat, size)
         variants = sunk_seats(seats)
-        surfaces = [*source, *variants]
+        surfaces = [*source, driver_seat, *variants]
         objects = [*surfaces, *glass, *markers]
         report = export(scene, scratch, image, size, objects, surfaces, doors)
         print("Açık kapı ve dikiz aynası önizlemeleri oluşturuluyor.", flush=True)
-        preview(scene, scratch, markers[:2])
+        preview(scene, scratch, markers[:2], driver_seat)
         preview_dir = ROOT / "onizleme"
         preview_dir.mkdir(exist_ok=True)
         for name in ("sofor.png", "ayna.png"):

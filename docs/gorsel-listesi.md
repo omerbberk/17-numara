@@ -32,3 +32,8 @@ Oturan kişinin **ensesi**, omuzdan yukarısı, 384×384, saydam. Kıyafet yür�
 ## Diğer
 - `el-para.webp`: sağ alttan sola uzanan yetişkin eli, avuç yukarı, iki sade madeni para, parmaklar biraz fazla uzun. 768×512, saydam, bilek sağ alt kenardan çıkar.
 - `kapak.webp`: açılış görseli 1280×720. Dolmuşun içi, dikiz aynasında boş koltuk, sağ altta uzanan el. Yazı yok, üst üçte bir sakin (başlık DOM'da).
+
+## Üçüncü tur ekleri
+- **Cama yapışmış yaratıklar** (768×768, saydam, belden yukarı, önden, iki avuç cama basılı, yüz kadrajın ortasında ve cama çok yakın): `cam-gulyabani.webp` (kapıya sığmak için eğilmiş), `cam-karakoncolos.webp` (cama tırmanmış), `cam-alkarisi.webp` (alnı cama dayalı).
+- `el-izi.webp` (512×512, saydam): camda kalan gerçekçi ıslak avuç izi, parmaklar biraz uzun, aşağı süzülen birkaç damla, çevresinde çok hafif buğu. Beyaz leke değil; arkası görünür.
+- **Arkadan uzaklaşan yolcular** (768×768, iki yürüyüş karesi, `gorsel-listesi` yürüyüş kurallarıyla aynı): `arka-kadin.webp`, `arka-isci.webp`, `arka-yasli.webp`, `arka-ogrenci.webp`, `arka-hemsire.webp`, `arka-bekci.webp`. Şafak ışığı, kıyafet önden hâliyle aynı.
