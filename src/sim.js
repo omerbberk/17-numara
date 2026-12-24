@@ -1,12 +1,13 @@
-import { createStops, seededRandom } from './stops.js';
+import { createRoute, seededRandom } from './stops.js';
 
 // Durations in seconds. step() also takes seconds.
 export const TUNING = Object.freeze({
   fixedStep: 0.01, roadEmpty: 4, roadFull: 6.5, roadFinal: 7.05,
   approach: 1, opening: 0.7, closing: 0.55, walkMin: 3, walkMax: 3.6,
-  entrySlide: 0.28, hunterFirst: 2.2, hunterLater: 1.7,
+  entrySlide: 0.28, slowWalk: 4.6, overtake: 0.9, dawdle: 5.5,
+  flashLength: 2.2, pryStart: 2.2, slamLength: 0.45, pryGap: 0.5, lampStart: 0.9,
   runFirst: 2.8, runSecond: 3.12, runLast: 3.45, bridgeWait: 2.4, bridgeWalk: 4.6, hunterReach: 0.45, humanReach: 0.3,
-  garageGrace: 7, blinkEvery: 2.2, blinkLength: 0.25, ejectLength: 0.48,
+  garageGrace: 7, blinkLength: 0.25, ejectLength: 0.48,
   ejectDark: 0.24, handDelay: 0.08, handLength: 2.65, captionLength: 3.6,
   mirrorGrace: 0.75, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15, dawnWalk: 2.7, dawnGlance: 1.25, dawnGlanceEnd: 1.93,
   windowRide: 1, windowFade: 0.48,
@@ -19,18 +20,18 @@ const roundTick = time => Math.round(time / TUNING.fixedStep);
 const ceilTick = time => Math.ceil(time / TUNING.fixedStep - 1e-8);
 const clamp = value => Math.max(0, Math.min(1, value));
 
-export function createGame({ seed = 1, startStop = 1 } = {}) {
-  const route = createStops(seed, TUNING);
+export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
+  const { rules, legs, stops: route } = createRoute(seed, night, TUNING);
   const first = Math.max(0, Math.min(route.length - 1, Math.trunc(startStop) - 1 || 0));
   const board = Array(9).fill(null);
   const events = [];
   const movedFrom = Array(9).fill(null);
-  const omens = Array(6).fill(null);
+  const omens = Array(legs.length).fill(null);
   const kinds = ['figure', 'glance', 'breath', 'palm'];
   const random = seededRandom(seed ^ 0x5c9c64a1);
-  const legs = [0, 1, 2, 3, 4, 5];
-  for (let index = 0; index < 3; index++) {
-    const leg = legs.splice(Math.floor(random() * legs.length), 1)[0];
+  const quietLegs = legs.flatMap((event, leg) => event ? [] : [leg]);
+  for (let index = 0; index < 3 && quietLegs.length; index++) {
+    const leg = quietLegs.splice(Math.floor(random() * quietLegs.length), 1)[0];
     omens[leg] = kinds.splice(Math.floor(random() * kinds.length), 1)[0];
   }
   const losses = [];
@@ -52,6 +53,11 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
   let holdUntil = 0;
   let doorQueued = false;
   let forsaken = null;
+  let flashes = rules.flashes;
+  let litFrom = -Infinity;
+  let prying = null;
+  let slammed = null;
+  let lampOut = null;
   let darkUntil = 0;
   let handAt = -Infinity;
   let handShown = false;
@@ -69,7 +75,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     phase = next;
     if (next === 'result') platform = [];
     elapsed = 0;
-    emit(next, { stopIndex, stopKind: route[stopIndex]?.kind ?? 'son' });
+    emit(next, { stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', stopType: route[stopIndex]?.type });
   }
 
   function recordLoss(index) {
@@ -84,8 +90,9 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
   }
 
   function beginOpening() {
+    litFrom = -Infinity;
     platform = route[stopIndex].arrivals.map((actor, index) => ({
-      ...actor, index,
+      ...actor, index, held: 0,
       arrivalTick: ceilTick(actor.arrival), delayTick: ceilTick(actor.delay), status: 'waiting'
     }));
     nextStep = 0;
@@ -98,12 +105,19 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     // A seat denied to a person does not stay empty.
     if (forsaken) boardActor({ kind: 'absent', art: forsaken });
     forsaken = null;
+    prying = slammed = lampOut = null;
     roadDuration = stopIndex === route.length - 1 ? TUNING.roadFinal :
-      count ? TUNING.roadFull : TUNING.roadEmpty;
+      count || legs[roadLeg()] ? TUNING.roadFull : TUNING.roadEmpty;
     switchTo('road');
   }
 
   function pressDoor() {
+    if (phase === 'road' && prying) {
+      slammed = { from: elapsed, gap: pryGap(), art: prying.art };
+      prying = null;
+      emit('slam');
+      return true;
+    }
     if (phase !== 'open') return false;
     // A press during the brake is kept and takes effect as soon as it ends.
     if (tick < holdUntil) {
@@ -128,6 +142,32 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     return true;
   }
 
+  function pryGap() {
+    return prying ? clamp((elapsed - prying.from) / roundTick(rules.pryLength)) : 0;
+  }
+
+  // A creature's own clock stops while the headlights are on it.
+  const clock = actor => elapsed - actor.held;
+  const lit = () => phase === 'open' && elapsed - litFrom < roundTick(TUNING.flashLength);
+
+  function canLight() {
+    return Boolean(phase === 'road' && lampOut || phase === 'open' && flashes > 0 && !lit() &&
+      platform.some(actor => actor.kind === 'hunter' && actor.status === 'waiting' && elapsed >= actor.delayTick));
+  }
+
+  function pressLight() {
+    if (!canLight()) return false;
+    if (phase === 'road') {
+      lampOut = null;
+      emit('lampOn');
+    } else {
+      flashes--;
+      litFrom = elapsed;
+      emit('flash');
+    }
+    return true;
+  }
+
   function tapSeat(index) {
     if (!['road', 'approach', 'opening', 'open', 'closing'].includes(phase) || tick < holdUntil) return false;
     const recent = movedFrom[index];
@@ -149,13 +189,27 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
   }
 
   function boardActor(actor) {
-    actor.status = 'boarded';
+    let { kind, art } = actor;
+    if (kind === 'copy') {
+      // Without somebody to imitate, a copy has no face to show.
+      const twin = board.find(rider => rider?.kind === 'human' && rider.art === art) ??
+        board.find(rider => rider?.kind === 'human');
+      if (twin) art = twin.art;
+      else kind = 'absent';
+    }
     // Normal riders fill the front first, leaving room for a new arrival in the rear.
-    const order = actor.kind === 'human' ? board : backToFront;
-    const seat = actor.kind === 'human' ? order.indexOf(null) : order.find(index => !board[index]);
-    board[seat] = { kind: actor.kind, art: actor.art, origin: stopIndex };
+    const seat = kind === 'human' ? board.indexOf(null) : backToFront.find(index => !board[index]) ?? -1;
+    actor.status = seat < 0 ? 'refused' : 'boarded';
+    if (seat < 0) {
+      if (kind === 'human') {
+        recordLoss(stopIndex);
+        emit('left', { left: 1 });
+      }
+      return;
+    }
+    board[seat] = { kind, art, origin: stopIndex };
     count++;
-    emit('board', { seat, kind: actor.kind });
+    emit('board', { seat, kind });
   }
 
   function blink() {
@@ -176,7 +230,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       board[index] = board[destination];
       board[destination] = rider;
       movedFrom[index] = { rider, tick };
-      if (rider.kind === 'absent' && !handShown) {
+      if (rider.kind === 'absent' && !handShown && !legs[roadLeg()]) {
         handShown = true;
         handAt = darkUntil + roundTick(TUNING.handDelay);
       }
@@ -185,7 +239,12 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
 
   function walkTick() {
     for (const actor of platform) {
-      if (actor.status !== 'waiting' || elapsed < actor.arrivalTick) continue;
+      if (actor.kind === 'hunter' && lit() && elapsed >= actor.delayTick) actor.held++;
+      if (night > 1 && actor.kind === 'hunter' && elapsed === actor.delayTick &&
+          platform.some(other => other.kind !== 'hunter' && other.status === 'waiting' && other.arrivalTick > actor.arrivalTick)) {
+        emit('overtake');
+      }
+      if (actor.status !== 'waiting' || clock(actor) < actor.arrivalTick) continue;
       if (actor.kind === 'hunter') {
         fail('door', 'yuz-' + actor.art);
         return;
@@ -199,6 +258,29 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     }
   }
 
+  function roadEvent() {
+    const event = legs[roadLeg()];
+    if (event?.kind === 'pry') {
+      if (elapsed === roundTick(TUNING.pryStart)) {
+        prying = { from: elapsed, art: event.art };
+        emit('pry');
+      }
+      if (prying && elapsed - prying.from >= roundTick(rules.pryLength)) fail('door', 'yuz-' + event.art);
+    }
+    if (event?.kind === 'lamp') {
+      if (elapsed === roundTick(TUNING.lampStart)) {
+        lampOut = { from: elapsed, visited: false };
+        emit('lampOut');
+      }
+      // Leave the cabin dark for too long and somebody gets in.
+      if (lampOut && !lampOut.visited && elapsed - lampOut.from >= roundTick(rules.lampLimit)) {
+        lampOut.visited = true;
+        boardActor({ kind: 'absent', art: 'bekci' });
+        emit('visitor');
+      }
+    }
+  }
+
   function update() {
     tick++;
     if (tick === handAt && phase === 'road' && board.some(rider => rider?.kind === 'absent')) emit('hand');
@@ -208,11 +290,13 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     switch (phase) {
       case 'road':
         if (elapsed === roundTick(TUNING.omenStart) && omens[roadLeg()] === 'breath') emit('breath');
-        if (elapsed % roundTick(TUNING.blinkEvery) === 0 &&
+        roadEvent();
+        if (phase === 'road' && elapsed % roundTick(rules.blinkEvery) === 0 &&
           board.some(rider => rider && rider.kind !== 'human')) blink();
         if (phase !== 'road' || elapsed < roundTick(roadDuration)) break;
         if (!initialRoad) stopIndex++;
         initialRoad = false;
+        lampOut = slammed = null;
         platform = [];
         switchTo('approach');
         break;
@@ -230,7 +314,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
         break;
       case 'open':
         walkTick();
-        if (stopIndex === 0 && elapsed >= platform[0].arrivalTick + roundTick(TUNING.garageGrace)) pressDoor();
+        if (night === 1 && stopIndex === 0 && elapsed >= platform[0].arrivalTick + roundTick(TUNING.garageGrace)) pressDoor();
         break;
       case 'closing':
         if (elapsed >= roundTick(TUNING.windowHit) && elapsed - 1 < roundTick(TUNING.windowHit) &&
@@ -268,7 +352,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       const advance = phase === 'closing' ? elapsed / duration : roundTick(TUNING.closing) / duration;
       return actor.closedDistance - advance;
     }
-    const progress = phase === 'open' ? (elapsed - actor.delayTick) / duration : 0;
+    const progress = phase === 'open' ? (clock(actor) - actor.delayTick) / duration : 0;
     return 1 - clamp(progress);
   }
 
@@ -280,8 +364,11 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     for (let index = 0; index < steps && phase !== 'result'; index++) update();
   }
 
+  const passed = () => ending === 'home' && humansHome > 0 && humansHome * 2 >= humansPossible;
+
   function state() {
     return {
+      night, stops: route.length, passed: passed(), flashes, canLight: canLight(), lampOut: Boolean(lampOut), prying: Boolean(prying),
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count,
       aboard: board.flatMap((rider, seat) => rider ? [{ seat, kind: rider.kind }] : []),
       outside: platform.filter(actor => actor.status === 'waiting').map(actor =>
@@ -293,22 +380,31 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
   function view() {
     const seconds = elapsed * TUNING.fixedStep;
     const hunter = platform.find(actor => actor.kind === 'hunter' && actor.status === 'waiting');
-    const hunterEta = hunter && phase === 'open' ? (hunter.arrivalTick - elapsed) * TUNING.fixedStep : Infinity;
-    const nextBlink = TUNING.blinkEvery - seconds % TUNING.blinkEvery;
+    const hunterEta = hunter && phase === 'open' ? (hunter.arrivalTick - clock(hunter)) * TUNING.fixedStep : Infinity;
+    const nextBlink = rules.blinkEvery - seconds % rules.blinkEvery;
     const roadDanger = phase === 'road' && board.slice(0, 3).some(rider => rider && rider.kind !== 'human') &&
       seconds + nextBlink < roadDuration + 0.001 && nextBlink <= TUNING.quietLead;
     const omenTime = seconds - TUNING.omenStart;
     const omen = phase === 'road' && omenTime >= 0 && omenTime < TUNING.omenLength ? omens[roadLeg()] : null;
     const waiting = platform.filter(actor => actor.status === 'waiting' && actor.kind !== 'hunter');
-    const calm = phase === 'open' && route[stopIndex].kind === 'kopru' && seconds < TUNING.bridgeWait;
+    const calm = phase === 'open' && route[stopIndex].calm && seconds < TUNING.bridgeWait;
+    const slamTime = slammed ? (elapsed - slammed.from) * TUNING.fixedStep : -1;
+    const slam = slamTime >= 0 && slamTime < TUNING.slamLength ? slamTime / TUNING.slamLength : -1;
+    const flashTime = (elapsed - litFrom) * TUNING.fixedStep;
     return {
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count, board, losses,
       humansPossible, humansHome, ending, face, calm, seconds, omen, omenTime,
+      night, stopCount: route.length, passed: passed(), flashes, maxFlashes: rules.flashes,
+      canLight: canLight(), lampOut: Boolean(lampOut),
+      pry: phase === 'road' && prying ? pryGap() : -1, slam,
+      pryDepth: prying ? pryGap() : slammed?.gap ?? 0,
+      pryHunter: prying?.art ?? (slam >= 0 ? slammed.art : null),
+      flash: lit() ? clamp(flashTime / 0.05) * clamp((TUNING.flashLength - flashTime) / 0.35) : 0,
       leaving: phase === 'road' && !initialRoad,
       coming: phase === 'open' && waiting.some(actor => elapsed >= actor.delayTick),
       hush: roadDanger || hunterEta <= TUNING.quietLead || phase === 'strike' ||
         phase === 'closing' && platform.some(actor => actor.near),
-      danger: 1 - Math.min(1, hunterEta / 3.5),
+      danger: Math.max(1 - Math.min(1, hunterEta / 3.5), phase === 'road' ? pryGap() : 0),
       heartbeat: board.slice(3, 6).some(rider => rider && rider.kind !== 'human'),
       glassHit: platform.some(actor => actor.near) ?
         phase === 'closing' ? seconds - TUNING.windowHit :
@@ -316,8 +412,9 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       time: tick * TUNING.fixedStep,
       windowHunter: hunter?.near ? hunter.art : null,
       door: phase === 'opening' || phase === 'dawn' ? clamp(seconds / TUNING.opening) : phase === 'open' ? 1 :
-        phase === 'closing' ? 1 - clamp(seconds / TUNING.closing) : 0,
-      canClose: phase === 'open',
+        phase === 'closing' ? 1 - clamp(seconds / TUNING.closing) :
+          phase !== 'road' ? 0 : prying ? pryGap() * TUNING.pryGap : slam >= 0 ? slammed.gap * TUNING.pryGap * clamp(1 - slam * 4) : 0,
+      canClose: phase === 'open' || phase === 'road' && Boolean(prying),
       dark: tick < darkUntil, braking: tick < holdUntil,
       shake: clamp(1 - (tick - shakeAt) * TUNING.fixedStep / TUNING.cameraShake),
       hand: board.some(rider => rider?.kind === 'absent') &&
@@ -331,7 +428,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
         .map(actor => ({
           kind: actor.kind, art: actor.art, index: actor.index, near: Boolean(actor.near),
           distance: clamp(distance(actor)),
-          entry: phase === 'open' ? clamp(1 - (actor.arrivalTick - elapsed) * TUNING.fixedStep / TUNING.entrySlide) : 0
+          entry: phase === 'open' ? clamp(1 - (actor.arrivalTick - clock(actor)) * TUNING.fixedStep / TUNING.entrySlide) : 0
         })),
       departures: phase === 'dawn' ? departures.flatMap(rider => {
         const age = (tick - rider.tick) * TUNING.fixedStep;
@@ -342,5 +439,5 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     };
   }
 
-  return { step, pressDoor, tapSeat, events, state, view };
+  return { step, pressDoor, pressLight, tapSeat, events, state, view };
 }

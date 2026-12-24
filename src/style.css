@@ -328,7 +328,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   letter-spacing: 0.025em;
   text-shadow: 0 0 4px #fe583db8, 0 0 16px #fa471b9c;
 }
-#door, #door:disabled, .primary, .secondary {
+#door, #door:disabled, #light, #light:disabled, .primary, .secondary {
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -342,7 +342,7 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   box-shadow: inset 0 0 0 2px #181e17, inset 0 2px 0 3px #b4b88071, 0 4px 10px #020703de;
   transition: transform 70ms, box-shadow 70ms;
 }
-#door::before, .dash-readout::before, .primary::before, .secondary::before {
+#door::before, #light::before, .dash-readout::before, .primary::before, .secondary::before {
   content: '';
   position: absolute;
   inset: 8px 9px auto auto;
@@ -363,10 +363,10 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
   background: #dbe58c;
   box-shadow: 0 0 4px #e2f180, 0 0 11px #c4ce64;
 }
-#door:disabled { color: #acb395; text-shadow: 0 1px 2px #080c08; filter: saturate(0.68) brightness(0.74); }
+#door:disabled, #light:disabled { color: #acb395; text-shadow: 0 1px 2px #080c08; filter: saturate(0.68) brightness(0.74); }
 #door:disabled::after { background: #6b7052; box-shadow: none; }
-#door:hover:not(:disabled), .primary:hover, .secondary:hover { background: var(--wear), linear-gradient(166deg, #666d4f, #353f2f 55%, #192119); }
-#door:not(:disabled):active, #door[data-pressed], .primary:active, .secondary:active {
+#door:hover:not(:disabled), #light:hover:not(:disabled), .primary:hover, .secondary:hover { background: var(--wear), linear-gradient(166deg, #666d4f, #353f2f 55%, #192119); }
+#door:not(:disabled):active, #light:not(:disabled):active, #door[data-pressed], .primary:active, .secondary:active {
   transform: translateY(3px);
   box-shadow: inset 0 4px 10px #070b06, 0 1px 3px #050a05;
 }
@@ -483,3 +483,68 @@ h2 { font-size: clamp(42px, 7.7vw, 86px); line-height: 0.94; }
 @media (prefers-reduced-motion: reduce) {
   #mirror[data-alert] { animation: none; border-color: #dbe58c; }
 }
+
+/* The headlight switch sits next to the door button. */
+#light {
+  flex: 0 1 clamp(92px, 12vw, 170px);
+  display: grid;
+  place-content: center;
+  gap: 1px;
+  padding: 8px 10px 9px;
+  min-height: clamp(64px, 9.4vh, 104px);
+  pointer-events: auto;
+}
+#light[hidden] { display: none; }
+#light-label { font: 900 clamp(17px, 2.7vh, 31px)/1 var(--mono); letter-spacing: 0.07em; }
+#light-status { font: 700 clamp(11px, 1.5vh, 16px)/1.25 var(--mono); color: #bdc49f; }
+#light[data-lit] { background: var(--wear), linear-gradient(170deg, #f1f3cf, #a9ae7c 60%, #6e744f); color: #171c12; text-shadow: none; filter: none; }
+#light[data-lit] #light-status { color: #23291a; }
+#door[data-alarm], #light[data-alarm] { animation: alarm 0.42s ease-in-out infinite alternate; }
+@keyframes alarm {
+  to { border-color: #ff8063; box-shadow: inset 0 0 0 2px #181e17, 0 0 22px #ff6a4caa; }
+}
+@media (orientation: portrait) {
+  .dash-readout { min-width: 104px; padding-inline: 9px; }
+  #door { padding-inline: 8px; }
+  #door::after { inset-inline-start: 7px; }
+  #door-label { font-size: 25px; }
+  #light-label { font-size: 19px; }
+  #door-status, #light-status { font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
+  #light { flex: 0 0 94px; padding-inline: 6px; }
+}
+
+#night-card {
+  position: absolute;
+  z-index: 4;
+  inset: 44% 6vw auto;
+  display: grid;
+  gap: 0.35em;
+  justify-items: center;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 2px 17px #030603, 0 1px 2px #030603;
+  animation: night-card 3.7s ease-in-out both;
+}
+#night-card[hidden] { display: none; }
+#night-title { font: 700 clamp(40px, 8.5vh, 96px)/1 Georgia, serif; letter-spacing: -0.045em; color: #f2dfb6; }
+#night-rule { font-size: clamp(16px, 2.5vh, 28px); line-height: 1.35; color: #d6d8b0; max-width: 24em; }
+@keyframes night-card {
+  0%, 100% { opacity: 0; }
+  14%, 78% { opacity: 1; }
+}
+
+#nights { display: grid; grid-template-columns: repeat(7, minmax(0, 46px)); gap: 5px; margin-bottom: 16px; }
+#nights button {
+  padding: 0;
+  height: 46px;
+  border: 1px solid #616a4d;
+  border-radius: 5px;
+  background: #161e18e8;
+  color: #d9dbb4;
+  font: 750 17px var(--mono);
+}
+#nights button:hover:not(:disabled) { background: #30392a; }
+#nights button[aria-pressed="true"] { background: #c4ce64; color: #171c12; border-color: #e2f180; }
+#nights button:disabled { opacity: 0.38; cursor: default; }
+#result .secondary { margin: 9px 7px 0 0; }
+#share { margin-left: 0; }

@@ -163,9 +163,15 @@ export function createScene(canvas, mirrorFrame, art) {
   contact.visible = false;
   const contactMaps = new Map();
   let wetPrint;
+  let fingerMap;
   const residue = new THREE.Mesh(glassGeometry, residueMaterial);
   const windshield = new THREE.Mesh(glassGeometry, windMaterial);
-  glassEffects.add(contact, residue, windshield);
+  // Fingers hook around the leaf while something pries the door on the road.
+  const fingerMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  const fingers = new THREE.Mesh(glassGeometry, fingerMaterial);
+  fingers.visible = false;
+  fingers.renderOrder = 3;
+  glassEffects.add(contact, residue, windshield, fingers);
 
   const backdrops = new Map();
   const random = seededRandom(917);
@@ -286,24 +292,51 @@ export function createScene(canvas, mirrorFrame, art) {
     const hit = view.glassHit >= 0;
     const roadTime = view.phase === 'road' ? view.seconds : 0;
     const pullingAway = THREE.MathUtils.smoothstep(roadTime, TUNING.windowRide, TUNING.windowRide + TUNING.windowFade);
-    contact.visible = Boolean(hit && view.windowHunter && pullingAway < 1);
+    const prying = view.pry >= 0 || view.slam >= 0;
+    const visitor = prying ? view.pryHunter : view.windowHunter;
+    const release = prying ? Math.max(0, view.slam) : pullingAway;
+    contact.visible = Boolean(visitor && (prying || hit) && release < 1);
     if (contact.visible) {
-      const closeUp = art.ready('cam-' + view.windowHunter);
-      const map = windowMap(view.windowHunter, closeUp);
+      const closeUp = art.ready('cam-' + visitor);
+      const map = windowMap(visitor, closeUp);
       if (contactMaterial.map !== map) {
         contactMaterial.map = map;
         contactMaterial.needsUpdate = true;
       }
-      const shudder = !motion.matches && pullingAway === 0 ?
-        Math.sin(view.time * 25) * 0.018 * Math.exp(-view.glassHit * 3.9) : 0;
-      contact.position.copy(frame.threshold).addScaledVector(frame.out, 0.088 + pullingAway * 1.6)
-        .addScaledVector(frame.side, (model ? 0.245 : 0.40) + shudder + pullingAway * 0.44);
-      contact.position.y += (model ? 1.10 : 1.43) - pullingAway * 0.20;
+      const shudder = motion.matches || release > 0 ? 0 : prying ?
+        Math.sin(view.time * 13) * 0.007 * (1 + view.pry) :
+        Math.sin(view.time * 25) * 0.018 * Math.exp(-view.glassHit * 3.9);
+      contact.position.copy(frame.threshold).addScaledVector(frame.out, 0.088 + release * 1.6)
+        .addScaledVector(frame.side, (model ? 0.245 : 0.40) + shudder + release * 0.44);
+      contact.position.y += (model ? 1.10 : 1.43) - release * 0.20;
       contact.rotation.y = model ? -Math.PI / 2 : 0;
       contact.scale.set(model ? 1.02 : 1.36, model ? 1.05 : 1.36, 1);
-      contactMaterial.opacity = (1 - pullingAway) * (1 - pullingAway);
-      const light = (view.dark ? 0.64 : 1.30 + 0.20 * sweep) * (1 - pullingAway * 0.76);
+      contactMaterial.opacity = (1 - release) * (1 - release) * (prying ? THREE.MathUtils.smoothstep(view.pryDepth, 0.34, 0.56) : 1);
+      const light = (view.dark ? 0.64 : 1.30 + 0.20 * sweep) * (1 - release * 0.76) * (view.pry >= 0 ? 0.55 + 0.45 * view.pry : 1);
       contactMaterial.color.setRGB(light, light * 0.99, light * 0.88);
+    }
+
+    if (prying && !fingerMap && art.ready('parmak')) fingerMap = art.texture('parmak', null);
+    fingers.visible = Boolean(fingerMap && view.pry > 0.04);
+    if (fingers.visible) {
+      if (fingerMaterial.map !== fingerMap) {
+        fingerMaterial.map = fingerMap;
+        fingerMaterial.needsUpdate = true;
+      }
+      const grip = THREE.MathUtils.smoothstep(view.pry, 0.04, 0.2);
+      // Lay them flat on the rear leaf, hooked over its free edge and pointing at the hinge.
+      const angle = view.door * 1.52;
+      const size = 0.25;
+      const reach = (model ? 0.555 : 1.05) - size * (0.47 - (1 - grip) * 0.4);
+      point.copy(frame.side).multiplyScalar(Math.cos(angle)).addScaledVector(frame.out, Math.sin(angle));
+      fingers.position.copy(frame.threshold).addScaledVector(frame.side, model ? 0.575 : 1.07).addScaledVector(point, -reach);
+      fingers.position.addScaledVector(frame.out, -0.05 * Math.cos(angle)).addScaledVector(frame.side, 0.05 * Math.sin(angle));
+      fingers.position.y += 0.84;
+      fingers.rotation.y = Math.atan2(-point.z, point.x);
+      fingers.scale.set(-size, size, 1);
+      fingerMaterial.opacity = grip;
+      const glow = view.dark ? 0.5 : 1.15;
+      fingerMaterial.color.setRGB(glow, glow, glow * 0.9);
     }
 
     if ((hit || view.omen === 'palm') && !wetPrint && art.ready('el-izi')) wetPrint = art.texture('el-izi');
@@ -348,7 +381,7 @@ export function createScene(canvas, mirrorFrame, art) {
     const dawn = stop === 'son';
     // The garage tube loses intensity with one slow, irregular oscillation.
     const fixture = stop === 'garaj' && !driving ? 0.79 + Math.sin(view.time * 8.1) * 0.13 : 1;
-    const lighting = (view.dark ? 0.17 : dawn ? 1.44 : 0.49 + 0.55 * sweep) * fixture;
+    const lighting = (view.dark ? 0.17 : view.lampOut ? 0.24 + 0.30 * sweep : dawn ? 1.44 : 0.49 + 0.55 * sweep) * fixture;
     tint.setRGB(dawn ? 1.22 : 0.83, 1, dawn ? 0.80 : 0.86);
     const glassLight = view.phase === 'road' ? 0.13 + 0.39 * sweep : dawn ? 0.40 : 0.58;
     if (baked) {
@@ -362,8 +395,8 @@ export function createScene(canvas, mirrorFrame, art) {
     street.intensity = dawn ? 32 : 8.6 * lighting;
     street.color.setHex(dawn ? 0xffc797 : 0xd5dc9a);
     ambient.intensity = lighting * 2.1;
-    dashLamp.intensity = view.dark ? 0 : 1.35 * fixture;
-    const open = THREE.MathUtils.smoothstep(view.door, 0, 1);
+    dashLamp.intensity = view.dark || view.lampOut ? 0 : 1.35 * fixture;
+    const open = view.phase === 'road' ? view.door : THREE.MathUtils.smoothstep(view.door, 0, 1);
     for (const { hinge, fold, side } of doors) {
       hinge.rotation.y = side * open * 1.47;
       fold.rotation.y = -side * open * 2.94;
@@ -408,6 +441,7 @@ export function createScene(canvas, mirrorFrame, art) {
       for (const map of backdrops.values()) map.dispose();
       for (const map of [...contactMaps.values(), surfaceMap, residueMap]) map.dispose();
       wetPrint?.dispose();
+      fingerMap?.dispose();
       if (model) {
         world.remove(model);
         disposeCabin(model);

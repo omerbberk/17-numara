@@ -1,4 +1,6 @@
 import { strings } from './strings.js';
+import { HUNTERS } from './stops.js';
+import { NIGHTS } from './nights.js';
 import { TUNING } from './sim.js';
 
 export function readPreference(key) {
@@ -9,7 +11,7 @@ export function readPreference(key) {
   }
 }
 
-function savePreference(key, value) {
+export function savePreference(key, value) {
   try {
     localStorage.setItem('son-dolmus-' + key, value);
   } catch {
@@ -29,6 +31,10 @@ export function createUI(art, signal, actions) {
   const count = byId('count');
   const door = byId('door');
   const status = byId('door-status');
+  const light = byId('light');
+  const lightStatus = byId('light-status');
+  const nightCard = byId('night-card');
+  const nights = byId('nights');
   const hand = byId('hand');
   const strike = byId('strike');
   const face = byId('face');
@@ -50,11 +56,25 @@ export function createUI(art, signal, actions) {
   let captionKey;
   let captionUntil = 0;
   let followUp = 0;
-  const mirrorHints = ['hand', 'factory', 'coast', 'human'];
+  const mirrorHints = ['hand', 'factory', 'coast', 'copy', 'human', 'visitor'];
+  // Hints fade out once a rule is a couple of nights old.
+  const hintsUntil = { grave: 2, bridge: 3, factory: 3, coast: 3, overtake: 3, pry: 4, lamp: 5, copy: 6 };
   let failure;
   let resultKey;
   let seatButtons = [];
   let seatPoints = [];
+
+  const nightButtons = NIGHTS.map((_, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = String(index + 1);
+    button.addEventListener('click', () => {
+      actions.night(index + 1);
+      refreshNights();
+    }, { signal });
+    nights.append(button);
+    return button;
+  });
 
   function setText(element, text) {
     if (element.textContent !== text) element.textContent = text;
@@ -64,14 +84,16 @@ export function createUI(art, signal, actions) {
     document.documentElement.lang = locale;
     document.title = copy.game;
     const text = {
-      title: copy.game, 'intro-line': copy.intro, 'rule-door': copy.rule, warning: copy.warning,
-      start: copy.start, retry: copy.retry, sign: copy.sign, 'counter-label': copy.count,
+      title: copy.game, 'intro-line': copy.intro, warning: copy.warning,
+      start: copy.start, home: copy.home, 'light-label': copy.light, sign: copy.sign, 'counter-label': copy.count,
       'door-label': copy.door, 'loss-label': copy.losses, share: copy.share
     };
     for (const [id, value] of Object.entries(text)) setText(byId(id), value);
     setText(language, locale === 'tr' ? 'EN' : 'TR');
     language.setAttribute('aria-label', locale === 'tr' ? 'English' : 'Türkçe');
     mirror.setAttribute('aria-label', copy.mirrorLabel);
+    nights.setAttribute('aria-label', copy.nights);
+    refreshNights();
     seatButtons.forEach((button, index) => button.setAttribute('aria-label', copy.seat + ' ' + (index + 1)));
     shareUrl.setAttribute('aria-label', copy.shareLink);
     syncSound();
@@ -79,6 +101,17 @@ export function createUI(art, signal, actions) {
     resultKey = null;
     if (lastView) update(lastView);
     if (failure) setText(byId('error-message'), copy[failure]);
+  }
+
+  function refreshNights() {
+    const { night, unlocked } = actions.progress();
+    nightButtons.forEach((button, index) => {
+      const number = index + 1;
+      button.disabled = number > unlocked;
+      button.setAttribute('aria-pressed', String(number === night));
+      button.setAttribute('aria-label', copy.night(number) + (number > unlocked ? ', ' + copy.locked : ''));
+    });
+    setText(byId('rule-door'), copy.nightRules[night - 1]);
   }
 
   function syncSound() {
@@ -94,6 +127,7 @@ export function createUI(art, signal, actions) {
     intro.hidden = next !== 'intro';
     mirror.hidden = next !== 'play';
     dashboard.hidden = next !== 'play';
+    if (next !== 'play') nightCard.hidden = true;
     strike.hidden = next !== 'strike';
     result.hidden = next !== 'result';
     error.hidden = next !== 'error';
@@ -106,9 +140,13 @@ export function createUI(art, signal, actions) {
     resultKey = key;
     resultFace.hidden = !view.face;
     if (view.face) resultFace.src = art.imageSource(view.face);
-    setText(byId('end-title'), copy[view.ending === 'home' ? view.humansHome ? 'homeEnd' : 'emptyEnd' :
+    const last = view.night === NIGHTS.length;
+    setText(byId('retry'), view.passed ? last ? copy.again : copy.next : copy.retry);
+    setText(byId('end-title'), copy[view.ending === 'home' ?
+      !view.humansHome ? 'emptyEnd' : !view.passed ? 'fewEnd' : last ? 'lastEnd' : 'homeEnd' :
       view.ending === 'door' ? 'doorEnd' : 'mirrorEnd']);
-    setText(byId('tally'), copy.tally(view.humansHome, view.humansPossible));
+    setText(byId('tally'), copy.tally(view.humansHome, view.humansPossible) +
+      (view.ending === 'home' && !view.passed ? ' ' + copy.fewLine : ''));
     const entries = view.losses.flatMap((number, index) => {
       const item = document.createElement('li');
       item.textContent = copy.lost(copy[actions.stopKind(index)], number);
@@ -134,13 +172,20 @@ export function createUI(art, signal, actions) {
     const routeKey = locale + view.stopIndex;
     if (lastRoute !== routeKey) {
       lastRoute = routeKey;
-      setText(routeNumber, view.stopKind === 'son' ? copy.dawn : copy.stop + ' ' + (view.stopIndex + 1) + '/5');
+      setText(routeNumber, view.stopKind === 'son' ? copy.dawn : copy.stop + ' ' + (view.stopIndex + 1) + '/' + view.stopCount);
       setText(stopName, copy[view.stopKind]);
     }
     setText(count, String(view.count).padStart(2, '0'));
-    setText(status, view.braking ? copy.braking : !view.canClose ? copy[view.phase] ?? '' :
+    setText(status, view.braking ? copy.braking : !view.canClose ? copy[view.phase] ?? '' : view.pry >= 0 ? copy.pull :
       view.coming ? copy.coming : view.calm ? copy.nobody : copy.doorHelp);
     door.disabled = !view.canClose;
+    door.toggleAttribute('data-alarm', view.pry >= 0);
+    light.hidden = view.maxFlashes === 0;
+    light.disabled = !view.canLight;
+    light.toggleAttribute('data-alarm', view.lampOut);
+    light.toggleAttribute('data-lit', view.flash > 0);
+    setText(lightStatus, view.lampOut ? copy.lightCabin : view.canLight ? copy.lightCreature : copy.flashes(view.flashes));
+    nightCard.hidden = view.time > 3.7;
     door.toggleAttribute('data-waiting', view.coming || view.calm);
     door.toggleAttribute('data-pressed', view.phase === 'closing' && view.seconds < 0.16);
     if (followUp && view.time >= followUp) {
@@ -150,7 +195,7 @@ export function createUI(art, signal, actions) {
     const captionActive = Boolean(captionKey && view.time < captionUntil);
     caption.hidden = !captionActive;
     if (captionActive) setText(caption, copy[captionKey]);
-    mirror.toggleAttribute('data-alert', captionActive && ['factory', 'coast'].includes(captionKey));
+    mirror.toggleAttribute('data-alert', captionActive && ['factory', 'coast', 'copy', 'visitor'].includes(captionKey));
     const handVisible = view.hand >= 0 && screen === 'play';
     if (handVisible && hand.hidden) hand.src = art.imageSource('el-para');
     hand.hidden = !handVisible;
@@ -163,6 +208,7 @@ export function createUI(art, signal, actions) {
   }
 
   function showCaption(key, view) {
+    if (view.night > (hintsUntil[key] ?? Infinity)) return;
     captionKey = key;
     captionUntil = view.time + (key === 'first' ? TUNING.garageGrace : TUNING.captionLength);
     // Hints about the seats sit right under the mirror, where the answer is.
@@ -174,16 +220,24 @@ export function createUI(art, signal, actions) {
   function handle(event, view) {
     let key;
     if (event.type === 'open') {
-      if (event.stopKind === 'garaj') key = 'first';
-      if (event.stopKind === 'mezarlik') key = 'grave';
-      if (event.stopKind === 'kopru') key = 'bridge';
+      if (view.night === 1 && event.stopIndex === 0) key = 'first';
+      if (event.stopType === 'takip') key = 'grave';
+      if (event.stopType === 'bekle' || event.stopType === 'tuzak') key = 'bridge';
     }
-    if (event.type === 'board' && event.kind === 'human' && view.stopKind === 'garaj') key = 'firstBoarded';
+    if (event.type === 'board' && event.kind === 'human' && view.night === 1 && view.stopIndex === 0) key = 'firstBoarded';
     if (event.type === 'left') key = 'left';
+    if (event.type === 'overtake') key = 'overtake';
+    if (event.type === 'pry') key = 'pry';
+    if (event.type === 'lampOut') key = 'lamp';
+    if (event.type === 'visitor') key = 'visitor';
     if (event.type === 'hand') key = 'hand';
-    if (event.type === 'blink' && view.board.some(rider => rider?.kind === 'reversed')) key = 'coast';
     if (event.type === 'eject' && event.kind === 'human') key = 'human';
-    if (event.type === 'blink' && view.board.some(rider => rider?.kind === 'absent') && view.seconds > TUNING.blinkEvery + 0.5) key = 'factory';
+    if (event.type === 'blink' && !view.lampOut) {
+      const front = view.board.slice(0, 3);
+      if (view.board.some(rider => rider?.kind === 'reversed')) key = 'coast';
+      if (view.board.some(rider => rider?.kind === 'copy')) key = 'copy';
+      if (front.some(rider => rider?.kind === 'absent')) key = 'factory';
+    }
     if (event.type === 'hand') followUp = view.time + 0.9;
     if (key) showCaption(key, view);
   }
@@ -196,7 +250,7 @@ export function createUI(art, signal, actions) {
   let preloadedFaces;
   function warmFaces() {
     if (preloadedFaces) return;
-    preloadedFaces = ['gulyabani', 'karakoncolos', 'alkarisi', 'yok'].map(name => {
+    preloadedFaces = [...HUNTERS, 'yok'].map(name => {
       const asset = new Image();
       asset.src = art.imageSource('yuz-' + name);
       return asset;
@@ -216,7 +270,9 @@ export function createUI(art, signal, actions) {
   });
   on(byId('start'), 'click', actions.start);
   on(byId('retry'), 'click', actions.start);
+  on(byId('home'), 'click', actions.home);
   on(door, 'click', actions.door);
+  on(light, 'click', actions.light);
   on(share, 'click', async () => {
     const data = actions.share(copy);
     try {
@@ -275,8 +331,14 @@ export function createUI(art, signal, actions) {
       resultKey = null;
       shareUrl.hidden = true;
       setText(share, copy.share);
+      setText(byId('night-title'), copy.night(view.night));
+      setText(byId('night-rule'), copy.nightRules[view.night - 1]);
       setScreen('play');
       update(view);
+    },
+    home() {
+      refreshNights();
+      setScreen('intro');
     },
     error(key) {
       failure = key;

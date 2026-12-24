@@ -30,6 +30,7 @@
       </div>
     </div>
     <img id="hand" alt="" hidden>
+    <div id="night-card" role="status" hidden><strong id="night-title"></strong><span id="night-rule"></span></div>
     <div id="dashboard" hidden>
       <div id="caption-area"><p id="caption" aria-live="polite" hidden></p></div>
       <div class="dash-body">
@@ -38,6 +39,7 @@
           <div class="counter"><span id="counter-label"></span><b id="count">00</b></div>
         </div>
         <button type="button" id="door" disabled><span id="door-label"></span><small id="door-status"></small></button>
+        <button type="button" id="light" disabled hidden><span id="light-label"></span><small id="light-status"></small></button>
       </div>
     </div>
     <div id="intro" class="overlay">
@@ -48,6 +50,7 @@
         <div class="rules">
           <p id="rule-door"></p>
         </div>
+        <div id="nights" role="group"></div>
         <button type="button" class="primary" id="start"></button>
         <p id="warning"></p>
       </div>
@@ -60,6 +63,7 @@
         <p id="tally"></p>
         <div id="losses" hidden><h3 id="loss-label"></h3><ul id="loss-list"></ul></div>
         <button type="button" class="primary" id="retry"></button>
+        <button type="button" class="secondary" id="home"></button>
         <button type="button" class="secondary" id="share"></button>
         <input id="share-url" readonly hidden>
       </div>

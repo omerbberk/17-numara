@@ -1,4 +1,30 @@
-# Son Dolmuş · 5 duraklık prototip
+# Son Dolmuş
+
+> **Geçerli sürüm: 7 gece (24 Aralık).** Aşağıdaki "Yedi gece" bölümü, eski 5 duraklık tasarımla çeliştiği yerde geçerlidir.
+
+## Yedi gece
+
+| Gece | Durak | Yeni kural | Ortalama oyuncu geçme oranı (hesapla) |
+|---|---|---|---|
+| 1 | 4 | Kapı ve ayna | %100 |
+| 2 | 5 | **IŞIK**: farlar yaratığı 2,2 sn yerinde tutar, gece başına 3 flaş | %99 |
+| 3 | 6 | **Kapı yolda zorlanır**: önce parmaklar, sonra yüz; KAPI ile çekilir | %97 |
+| 4 | 7 | **Lamba söner**: IŞIK ile yakılır, uzun karanlıkta içeri biri biner | %91 |
+| 5 | 8 | **Kopya yolcu**: içeridekinin aynısı biner, kıpırdamaz | %66 |
+| 6 | 9 | Yeni kural yok, hepsi daha hızlı | %50 |
+| 7 | 10 | Son gece | %17 |
+
+- Sayılar `src/nights.js` içinde. Her gece kaçış payı, karartma aralığı, zorlama ve karanlık süresi kısalır. Yeni kuralın ipucu yazısı bir iki gece sonra kaybolur.
+- Geceyi geçmek için yolcuların **en az yarısı** eve varmalı. İlerleme tarayıcıda saklanır, geçilen geceler menüden seçilir.
+- **KAPI her basışta kapanır.** Durakta bırakılan insanın yerine "Yok" biner; art arda basmak hiçbir geceyi geçirmez.
+- 2. geceden itibaren kapı açık oyalanan şoföre yaratık gelir.
+- **Yaratık havuzu:** gulyabani, karakoncolos, alkarısı, hortlak, itbarak, çarşamba. Her durakta torbadan rastgele, art arda aynısı gelmez. Yürüyüşleri farklı ama hiçbiri yer atlamaz.
+- Durak türleri `src/stops.js` içinde: tek, takip, cift, sahte, cifte, bekle, tuzak, kapis, sikisik, grup, kos, kiyamet.
+- Tuşlar: Boşluk = KAPI, F = IŞIK.
+
+---
+
+# İlk tasarım · 5 duraklık prototip
 
 Tarayıcıda, telefonda ve bilgisayarda oynanan yaklaşık 2 dakikalık korku oyunu. Gece son seferi yapan dolmuşun şoförüsün. İnsanları al, insan olmayanı alma. Aldıysan aynadan bul ve indir.
 

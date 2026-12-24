@@ -31,7 +31,7 @@ Kan yok. Korku orantıdan, duruştan ve bakıştan gelir.
 - **Yok**: hatları silinmiş, göz ve ağız yerinde yalnız deri gerginliği.
 
 ## Hareket
-- Yaratıklar akıcı yürümez: 8 kare/sn, düzensiz; durur, sonra bir anda daha yakındır. Karanlık aralıkta yer değiştirir.
+- Yaratıklar adım adım yüklenerek yürür, ama **yer atlamaz**. (İlk sürümde atlıyorlardı; Ömer bunu ışınlanma hatası olarak gördü, 24 Aralık.)
 - Kapı kapanınca cama çarpar, avuç izi ve nefes buğusu bırakır, dolmuş kalkarken bir saniye yanında koşar.
 - Aynadaki sahte yolcu kımıldamaz. Diğerleri yolda hafifçe sallanır, o sallanmaz.
 

@@ -12,8 +12,13 @@ const palette = {
   bekci: ['#596777', '#252f3d', '#ae8c73'],
   gulyabani: ['#5b5044', '#211e1c', '#776a59'],
   karakoncolos: ['#3a494c', '#151a1b', '#5f6b62'],
-  alkarisi: ['#75443e', '#331c21', '#b7ac9a']
+  alkarisi: ['#75443e', '#331c21', '#b7ac9a'],
+  hortlak: ['#8b8a74', '#4c4a3b', '#8d8a72'],
+  itbarak: ['#4d4a3f', '#23221d', '#5d5344'],
+  carsamba: ['#6b6558', '#332f2a', '#a39a86']
 };
+
+const heights = { gulyabani: 2.34, itbarak: 2.12, hortlak: 1.86, alkarisi: 1.8, carsamba: 1.74, karakoncolos: 1.25 };
 
 function path(ctx, color, points) {
   ctx.fillStyle = color;
@@ -347,7 +352,7 @@ export function createActors(scene, art) {
       ground.copy(projected).unproject(camera);
     }
     const capacity = headRoom(camera, -eye.z, projected.y, minTop);
-    const normalHeight = actor.art === 'gulyabani' ? 2.34 : actor.art === 'karakoncolos' ? 1.25 : 1.76;
+    const normalHeight = heights[actor.art] ?? 1.76;
     const height = Math.min(normalHeight * scale, capacity);
     if (height < 0.05) {
       slot.person.visible = slot.shade.visible = slot.reflection.visible = false;
@@ -401,10 +406,10 @@ export function createActors(scene, art) {
         const lane = (actor.index % 3 - 1) * 0.47 + Math.floor(actor.index / 3) * 0.19;
         const distance = gait.distance * (1 - intercept);
         const hunter = actor.kind === 'hunter';
-        const light = hunter ? 0.72 * (0.32 + 0.85 * (1 - distance)) : 0.93 * (0.56 + 0.61 * (1 - distance));
+        const light = hunter ? 0.72 * (0.32 + 0.85 * (1 - distance)) + view.flash * 1.25 : 0.93 * (0.56 + 0.61 * (1 - distance)) + view.flash * 0.35;
         const arrive = hunter ? Math.min(1, (1 - distance) * 4) : view.phase === 'opening' ? view.door : 1;
         show(slots[index++], actor, {
-          x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
+          x: lane * (0.60 + 0.4 * distance) + (hunter && !reduced ? view.flash * Math.sin(view.time * 41) * 0.012 : 0) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
           depth: 0.16 + distance * WALK_LENGTH + depart - actor.entry * 0.11,
           base, time, light, opacity: arrive * (atWindow ? Math.max(0, 1 - depart * 0.18) : reveal),
           frame: view.phase === 'open' || hunter ? gait.frame : 0,

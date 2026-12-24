@@ -124,7 +124,7 @@ export function createAudio(muted) {
       motorFilter.frequency.setTargetAtTime(119 - view.danger * 50, now, 0.16);
       engine.gain.setTargetAtTime(active && outside ? silent ? 0.012 : driving ? 0.105 : 0.063 : 0, now, 0.13);
       roadNoise.gain.setTargetAtTime(active && outside ? silent ? 0.004 : 0.028 + view.door * 0.038 : 0, now, 0.16);
-      radio.gain.setTargetAtTime(active && outside && !silent && !view.dark && !breathing ? 0.024 : 0, now, 0.08);
+      radio.gain.setTargetAtTime(active && outside && !silent && !view.dark && !view.lampOut && !breathing ? 0.024 : 0, now, 0.08);
       if (view.heartbeat && outside && !muted && !view.hush && view.time >= nextBeat) {
         nextBeat = view.time + 0.76;
         tone(63, 37, 0.16, 0.24);
@@ -168,7 +168,33 @@ export function createAudio(muted) {
           air(TUNING.ejectLength, 0.19, 620);
           tone(129, 34, 0.42, 0.16, 'triangle');
           break;
+        case 'pry':
+          // Metal groans for as long as the leaf is being pulled.
+          tone(92, 151, 2.1, 0.17, 'sawtooth');
+          tone(311, 407, 1.7, 0.055, 'triangle', 0.18);
+          air(1.9, 0.13, 740, 'bandpass', 0.05);
+          break;
+        case 'slam':
+          tone(148, 41, 0.24, 0.44, 'triangle');
+          air(0.17, 0.30, 980);
+          break;
+        case 'flash':
+          tone(1480, 620, 0.06, 0.10, 'square');
+          tone(118, 109, 1.5, 0.075, 'sawtooth', 0.03);
+          break;
+        case 'overtake':
+          tone(71, 48, 0.9, 0.24, 'sawtooth');
+          break;
+        case 'lampOut':
+          tone(1960, 210, 0.13, 0.16, 'square');
+          air(0.22, 0.16, 3100);
+          break;
+        case 'lampOn':
+          tone(420, 940, 0.06, 0.09, 'square');
+          tone(121, 118, 0.5, 0.05, 'sawtooth', 0.04);
+          break;
         case 'breath':
+        case 'visitor':
           if (!view.hush) {
             air(0.83, 0.16, 650, 'bandpass', 0.34);
             air(0.54, 0.12, 1250, 'bandpass', 0.61);

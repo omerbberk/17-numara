@@ -1,15 +1,19 @@
 import { createGame, TUNING } from './sim.js';
-import { createStops } from './stops.js';
+import { clampNight, NIGHTS } from './nights.js';
+import { createRoute } from './stops.js';
 import { createArt } from './actors.js';
 import { createScene } from './scene.js';
 import { createAudio } from './audio.js';
-import { createUI, readPreference } from './ui.js';
+import { createUI, readPreference, savePreference } from './ui.js';
 import './style.css';
 
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
 const fixedSeed = seedParam !== null && /^-?\d+$/.test(seedParam) ? Number(seedParam) >>> 0 : null;
-const startStop = Math.min(5, Math.max(1, Math.trunc(Number(params.get('stop'))) || 1));
+const startStop = Math.max(1, Math.trunc(Number(params.get('stop'))) || 1);
+let unlocked = clampNight(readPreference('night'));
+let night = params.has('night') ? clampNight(params.get('night')) : unlocked;
+unlocked = Math.max(unlocked, night);
 const controller = new AbortController();
 const { signal } = controller;
 const art = createArt();
@@ -19,6 +23,7 @@ const mirrorFrame = document.querySelector('#mirror-frame');
 let scene;
 let game;
 let route;
+let legs;
 let seed;
 let raf = null;
 let previous = null;
@@ -30,9 +35,9 @@ const warmedStops = new Set();
 
 function newRound() {
   seed = fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
-  route = createStops(seed, TUNING);
+  ({ stops: route, legs } = createRoute(seed, night, TUNING));
   warmedStops.clear();
-  game = createGame({ seed, startStop });
+  game = createGame({ seed, startStop, night });
 }
 newRound();
 
@@ -43,7 +48,11 @@ function unlock() {
 
 function start() {
   if (!scene) return;
-  if (game.view().phase === 'result') newRound();
+  const last = game.view();
+  if (last.phase === 'result') {
+    if (last.passed) night = clampNight(last.night + 1);
+    newRound();
+  }
   audio.reset();
   unlock();
   scene.reset();
@@ -59,8 +68,24 @@ function door() {
   if (playing && !paused) game.pressDoor();
 }
 
+function light() {
+  if (playing && !paused) game.pressLight();
+}
+
 const ui = createUI(art, signal, {
-  start, door,
+  start, door, light,
+  progress: () => ({ night, unlocked }),
+  night(value) {
+    if (playing || value > unlocked) return;
+    night = value;
+    newRound();
+  },
+  home() {
+    if (playing) return;
+    if (game.view().passed) night = clampNight(night + 1);
+    newRound();
+    ui.home();
+  },
   seat(index) { if (playing && !paused) game.tapSeat(index); },
   sound(muted) {
     unlock();
@@ -70,6 +95,7 @@ const ui = createUI(art, signal, {
   share(copy) {
     const url = new URL(location.pathname, location.href);
     url.searchParams.set('seed', seed);
+    if (night !== 1) url.searchParams.set('night', night);
     if (startStop !== 1) url.searchParams.set('stop', startStop);
     const { humansHome, humansPossible } = game.view();
     return { title: copy.game, text: copy.tally(humansHome, humansPossible), url: url.href };
@@ -100,6 +126,11 @@ function frame(now) {
     const hunter = route[view.stopIndex]?.arrivals.find(actor => actor.kind === 'hunter');
     if (hunter) art.preload('cam-' + hunter.art);
   }
+  const leg = view.phase === 'road' && view.leaving ? legs[view.stopIndex + 1] : null;
+  if (leg?.kind === 'pry') {
+    art.preload('cam-' + leg.art);
+    art.preload('parmak');
+  }
   if (view.phase === 'road' && view.stopIndex === route.length - 1) {
     for (const rider of view.board) if (rider?.kind === 'human') art.preload('arka-' + rider.art);
   }
@@ -112,6 +143,10 @@ function frame(now) {
   audio.update(view, true);
   scene.render(view, dt);
   if (view.phase === 'result') {
+    if (view.passed && night === unlocked && night < NIGHTS.length) {
+      unlocked = night + 1;
+      savePreference('night', String(unlocked));
+    }
     playing = false;
     previous = null;
   }
@@ -140,10 +175,13 @@ try {
   scene = null;
 }
 
-function onSpace(event) {
-  if (event.code !== 'Space' || !playing) return;
+function onKey(event) {
+  if (!playing || event.code !== 'Space' && event.code !== 'KeyF') return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   event.preventDefault();
-  if (event.type === 'keydown' && !event.repeat) door();
+  if (event.type !== 'keydown' || event.repeat) return;
+  if (event.code === 'Space') door();
+  else light();
 }
 
 function pageHide(event) {
@@ -152,8 +190,8 @@ function pageHide(event) {
     audio.pause();
     return;
   }
-  window.removeEventListener('keydown', onSpace, true);
-  window.removeEventListener('keyup', onSpace, true);
+  window.removeEventListener('keydown', onKey, true);
+  window.removeEventListener('keyup', onKey, true);
   window.removeEventListener('resize', resize);
   document.removeEventListener('visibilitychange', visibility);
   window.removeEventListener('pagehide', pageHide);
@@ -173,8 +211,8 @@ if (scene) {
     audio.pause();
     ui.error('lostGl');
   }, { signal });
-  window.addEventListener('keydown', onSpace, true);
-  window.addEventListener('keyup', onSpace, true);
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKey, true);
   window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('pagehide', pageHide);

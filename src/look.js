@@ -23,11 +23,11 @@ export function createLook(renderer) {
     uniforms: {
       plate: { value: null }, reveal: { value: 0 }, anchor: { value: new THREE.Vector2() },
       aspect: { value: 1 }, travel: { value: 0 }, lamp: { value: 0 }, time: { value: 0 },
-      dawn: { value: 0 }, aperture: { value: new THREE.Vector4() }, crop: { value: new THREE.Vector4() }
+      dawn: { value: 0 }, flash: { value: 0 }, aperture: { value: new THREE.Vector4() }, crop: { value: new THREE.Vector4() }
     },
     fragmentShader: `
       uniform sampler2D plate;
-      uniform float reveal, aspect, travel, lamp, time, dawn;
+      uniform float reveal, aspect, travel, lamp, time, dawn, flash;
       uniform vec2 anchor;
       uniform vec4 aperture, crop;
       varying vec2 vUv;
@@ -74,6 +74,9 @@ export function createLook(renderer) {
           pulse * (glow * 0.037 * (1.0 - silhouette * 0.95) + wet * 0.019) * vec3(0.90, 0.91, 0.67);
         float spill = exp(-dot(opening * 0.62, opening * 0.62));
         painted *= mix(0.86 + spill * 0.28, 1.12, dawn);
+        // Headlights wash the stop in a cold cone.
+        float cone = exp(-dot(opening * vec2(0.9, 1.3), opening * vec2(0.9, 1.3)) * 1.6);
+        painted = painted * (1.0 + flash * (0.9 + 3.4 * cone)) + flash * cone * vec3(0.034, 0.039, 0.030);
         gl_FragColor = vec4(mix(night, painted, reveal), 1.0);
         #include <colorspace_fragment>
       }`
@@ -143,6 +146,7 @@ export function createLook(renderer) {
       uniforms.lamp.value = lamp;
       uniforms.time.value = view.time;
       uniforms.reveal.value = reveal;
+      uniforms.flash.value = view.flash;
       uniforms.dawn.value = view.stopKind === 'son' ? 1 : 0;
       renderer.setRenderTarget(frame);
       renderer.clear();

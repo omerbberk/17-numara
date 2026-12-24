@@ -224,11 +224,12 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
     setCabin,
     render(view, rect, frame, streetLight) {
       const reflectionLost = view.ending === 'mirror';
-      const dim = view.dark ? 0.27 : view.phase === 'dawn' ? 1.32 : 1.12 + streetLight * 0.20;
+      const dim = view.lampOut ? 0.045 : view.dark ? 0.27 : view.phase === 'dawn' ? 1.32 : 1.12 + streetLight * 0.20;
       light.intensity = 1.9 * dim;
       aisle.intensity = 8 * dim;
       tint.setRGB(0.91, 1, 0.86);
       tintCabin(modelMaterials, dim, tint);
+      fogMaterial.color.setScalar(view.lampOut ? 0.1 : 1);
       const glance = view.omen === 'glance' ? view.board.findIndex(rider => rider?.kind === 'human') : -1;
       for (const [index, slot] of seats.entries()) {
         const rider = reflectionLost ? null : view.board[index];
@@ -261,7 +262,7 @@ export function createMirror(renderer, art, surfaceMap, reducedMotion) {
         slot.sprite.position.y = slot.top + lean * 0.016;
         material.rotation = lean * 0.031 - turn * 0.16;
         const { hem } = slot.layout;
-        const glow = slot.layout.glow * (rider.kind === 'reversed' ? 1.5 : 1);
+        const glow = slot.layout.glow * (rider.kind === 'reversed' ? 1.5 : rider.kind === 'copy' ? 0.86 : 1);
         slot.hem.value.set(map.offset.y - 0.0001, map.offset.y + map.repeat.y * hem);
         material.color.setRGB(1.34 * dim * glow, 1.32 * dim * glow, 1.22 * dim * glow);
       }
