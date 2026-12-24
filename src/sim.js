@@ -4,7 +4,7 @@ import { createRoute, seededRandom } from './stops.js';
 export const TUNING = Object.freeze({
   fixedStep: 0.01, roadEmpty: 4, roadFull: 6.5, roadFinal: 7.05,
   approach: 1, opening: 0.7, closing: 0.55, walkMin: 3, walkMax: 3.6,
-  entrySlide: 0.28, slowWalk: 4.6, overtake: 0.9, dawdle: 5.5,
+  entrySlide: 0.28, slowWalk: 4.6, overtake: 0.9, dawdle: 5.5, runTime: 2, radioStart: 0.8,
   flashLength: 2.2, pryStart: 2.2, slamLength: 0.45, pryGap: 0.5, lampStart: 0.9,
   runFirst: 2.8, runSecond: 3.12, runLast: 3.45, bridgeWait: 2.4, bridgeWalk: 4.6, hunterReach: 0.45, humanReach: 0.3,
   garageGrace: 7, blinkLength: 0.25, ejectLength: 0.48,
@@ -20,8 +20,18 @@ const roundTick = time => Math.round(time / TUNING.fixedStep);
 const ceilTick = time => Math.ceil(time / TUNING.fixedStep - 1e-8);
 const clamp = value => Math.max(0, Math.min(1, value));
 
-export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
-  const { rules, legs, stops: route } = createRoute(seed, night, TUNING);
+function along(path, time) {
+  for (let index = 1; index < path.length; index++) {
+    const [end, to] = path[index];
+    if (time >= end) continue;
+    const [start, from] = path[index - 1];
+    return from + (to - from) * clamp((time - start) / (end - start));
+  }
+  return path.at(-1)[1];
+}
+
+export function createGame({ seed = 1, startStop = 1, night = 1, round = 0 } = {}) {
+  const { rules, legs, calls, stops: route } = createRoute(seed, night, TUNING, round);
   const first = Math.max(0, Math.min(route.length - 1, Math.trunc(startStop) - 1 || 0));
   const board = Array(9).fill(null);
   const events = [];
@@ -34,6 +44,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     const leg = quietLegs.splice(Math.floor(random() * quietLegs.length), 1)[0];
     omens[leg] = kinds.splice(Math.floor(random() * kinds.length), 1)[0];
   }
+  const tongue = seededRandom(seed ^ 0x3b1d07e5);
+  const said = [];
   const losses = [];
   const humansPossible = route.slice(first).reduce((sum, stop) =>
     sum + stop.arrivals.filter(actor => actor.kind === 'human').length, 0);
@@ -53,6 +65,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
   let holdUntil = 0;
   let doorQueued = false;
   let forsaken = null;
+  let clinging = null;
+  let cleared = 0;
   let flashes = rules.flashes;
   let litFrom = -Infinity;
   let prying = null;
@@ -66,6 +80,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
   let nextUnload = 0;
   let roadDuration = TUNING.roadEmpty;
   const roadLeg = () => initialRoad ? 0 : stopIndex + 1;
+  // Hortlak holds on to a door that was shut in its face and pries at it down the road.
+  const legEvent = () => legs[roadLeg()] ?? (clinging && !initialRoad ? { kind: 'pry', art: clinging } : null);
 
   function emit(type, extras = {}) {
     events.push({ type, ...extras });
@@ -82,22 +98,23 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     losses[index] = (losses[index] ?? 0) + 1;
   }
 
-  function fail(kind, art) {
+  function fail(kind, art, culprit) {
     ending = kind;
     face = art;
     switchTo('strike');
-    emit('caught', { kind });
+    emit('caught', { kind, culprit });
   }
 
   function beginOpening() {
     litFrom = -Infinity;
     platform = route[stopIndex].arrivals.map((actor, index) => ({
       ...actor, index, held: 0,
-      arrivalTick: ceilTick(actor.arrival), delayTick: ceilTick(actor.delay), status: 'waiting'
+      arrivalTick: ceilTick(actor.arrival), delayTick: ceilTick(actor.delay), status: 'waiting',
+      lureTick: actor.lure ? ceilTick(actor.lure) : -1
     }));
     nextStep = 0;
     doorQueued = false;
-    forsaken = null;
+    forsaken = clinging = null;
     switchTo('opening');
   }
 
@@ -106,8 +123,10 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     if (forsaken) boardActor({ kind: 'absent', art: forsaken });
     forsaken = null;
     prying = slammed = lampOut = null;
+    cleared++;
+    clinging = rules.pry && platform.some(actor => actor.art === 'hortlak' && actor.kind === 'hunter' && actor.near) ? 'hortlak' : null;
     roadDuration = stopIndex === route.length - 1 ? TUNING.roadFinal :
-      count || legs[roadLeg()] ? TUNING.roadFull : TUNING.roadEmpty;
+      count || legEvent() ? TUNING.roadFull : TUNING.roadEmpty;
     switchTo('road');
   }
 
@@ -149,10 +168,14 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
   // A creature's own clock stops while the headlights are on it.
   const clock = actor => elapsed - actor.held;
   const lit = () => phase === 'open' && elapsed - litFrom < roundTick(TUNING.flashLength);
+  const fearless = actor => actor.art === 'gulyabani';
+  const lurking = () => phase === 'open' && platform.find(actor =>
+    actor.kind === 'hunter' && actor.status === 'waiting' && elapsed >= actor.delayTick);
 
   function canLight() {
-    return Boolean(phase === 'road' && lampOut || phase === 'open' && flashes > 0 && !lit() &&
-      platform.some(actor => actor.kind === 'hunter' && actor.status === 'waiting' && elapsed >= actor.delayTick));
+    if (phase === 'road') return Boolean(lampOut);
+    const hunter = lurking();
+    return Boolean(hunter && !fearless(hunter) && flashes > 0 && !lit());
   }
 
   function pressLight() {
@@ -188,6 +211,18 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     return true;
   }
 
+  // Everyone has something to say. An impostor only repeats what it has heard from the others.
+  function speak(rider) {
+    if (rider.kind === 'human') {
+      said.push({ voice: rider.art, line: Math.floor(tongue() * 2) });
+      emit('speak', { ...said.at(-1), echo: false });
+      return;
+    }
+    const heard = rider.kind === 'copy' ? said.find(({ voice }) => voice === rider.art) : null;
+    const line = heard ?? said[Math.floor(tongue() * said.length)];
+    if (line) emit('speak', { ...line, echo: true });
+  }
+
   function boardActor(actor) {
     let { kind, art } = actor;
     if (kind === 'copy') {
@@ -210,6 +245,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     board[seat] = { kind, art, origin: stopIndex };
     count++;
     emit('board', { seat, kind });
+    return board[seat];
   }
 
   function blink() {
@@ -219,7 +255,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
       const rider = board[index];
       if (!rider || rider.kind === 'human') continue;
       if (index < 3) {
-        fail('mirror', 'yuz-yok');
+        fail('mirror', 'yuz-yok', rider.kind);
         return;
       }
       const front = index - 3;
@@ -230,7 +266,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
       board[index] = board[destination];
       board[destination] = rider;
       movedFrom[index] = { rider, tick };
-      if (rider.kind === 'absent' && !handShown && !legs[roadLeg()]) {
+      if (rider.kind === 'absent' && !handShown && !legEvent()) {
         handShown = true;
         handAt = darkUntil + roundTick(TUNING.handDelay);
       }
@@ -239,17 +275,24 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
 
   function walkTick() {
     for (const actor of platform) {
-      if (actor.kind === 'hunter' && lit() && elapsed >= actor.delayTick) actor.held++;
+      if (actor.kind === 'hunter') {
+        if (elapsed === Math.max(1, actor.delayTick)) emit('meet', { art: actor.art });
+        if (elapsed === actor.lureTick) emit('speak', { voice: said.at(-1)?.voice ?? 'yasli', line: 'lure', echo: false });
+        if (lit() && !fearless(actor) && elapsed >= actor.delayTick) actor.held++;
+      }
       if (night > 1 && actor.kind === 'hunter' && elapsed === actor.delayTick &&
           platform.some(other => other.kind !== 'hunter' && other.status === 'waiting' && other.arrivalTick > actor.arrivalTick)) {
         emit('overtake');
       }
       if (actor.status !== 'waiting' || clock(actor) < actor.arrivalTick) continue;
       if (actor.kind === 'hunter') {
-        fail('door', 'yuz-' + actor.art);
+        fail('door', 'yuz-' + actor.art, actor.art);
         return;
       }
-      if (phase === 'open') boardActor(actor);
+      if (phase === 'open') {
+        const rider = boardActor(actor);
+        if (rider) speak(rider);
+      }
     }
     if (elapsed >= nextStep && platform.some(actor =>
       actor.status === 'waiting' && elapsed >= actor.delayTick)) {
@@ -259,13 +302,13 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
   }
 
   function roadEvent() {
-    const event = legs[roadLeg()];
+    const event = legEvent();
     if (event?.kind === 'pry') {
       if (elapsed === roundTick(TUNING.pryStart)) {
         prying = { from: elapsed, art: event.art };
-        emit('pry');
+        emit('pry', { art: event.art });
       }
-      if (prying && elapsed - prying.from >= roundTick(rules.pryLength)) fail('door', 'yuz-' + event.art);
+      if (prying && elapsed - prying.from >= roundTick(rules.pryLength)) fail('door', 'yuz-' + event.art, event.art);
     }
     if (event?.kind === 'lamp') {
       if (elapsed === roundTick(TUNING.lampStart)) {
@@ -290,6 +333,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     switch (phase) {
       case 'road':
         if (elapsed === roundTick(TUNING.omenStart) && omens[roadLeg()] === 'breath') emit('breath');
+        if (elapsed === roundTick(TUNING.radioStart) && calls[roadLeg()]) emit('radio', calls[roadLeg()]);
         roadEvent();
         if (phase === 'road' && elapsed % roundTick(rules.blinkEvery) === 0 &&
           board.some(rider => rider && rider.kind !== 'human')) blink();
@@ -352,8 +396,9 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
       const advance = phase === 'closing' ? elapsed / duration : roundTick(TUNING.closing) / duration;
       return actor.closedDistance - advance;
     }
-    const progress = phase === 'open' ? (clock(actor) - actor.delayTick) / duration : 0;
-    return 1 - clamp(progress);
+    if (phase !== 'open') return 1;
+    if (actor.path) return along(actor.path, clock(actor) * TUNING.fixedStep);
+    return 1 - clamp((clock(actor) - actor.delayTick) / duration);
   }
 
   function step(dt) {
@@ -368,7 +413,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
 
   function state() {
     return {
-      night, stops: route.length, passed: passed(), flashes, canLight: canLight(), lampOut: Boolean(lampOut), prying: Boolean(prying),
+      night, round, cleared, stops: route.length, passed: passed(), flashes, canLight: canLight(), lampOut: Boolean(lampOut), prying: Boolean(prying),
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count,
       aboard: board.flatMap((rider, seat) => rider ? [{ seat, kind: rider.kind }] : []),
       outside: platform.filter(actor => actor.status === 'waiting').map(actor =>
@@ -394,8 +439,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1 } = {}) {
     return {
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count, board, losses,
       humansPossible, humansHome, ending, face, calm, seconds, omen, omenTime,
-      night, stopCount: route.length, passed: passed(), flashes, maxFlashes: rules.flashes,
-      canLight: canLight(), lampOut: Boolean(lampOut),
+      night, round, cleared, stopCount: route.length, passed: passed(), flashes, maxFlashes: rules.flashes,
+      canLight: canLight(), fearless: Boolean(lurking() && fearless(lurking())), lampOut: Boolean(lampOut),
       pry: phase === 'road' && prying ? pryGap() : -1, slam,
       pryDepth: prying ? pryGap() : slammed?.gap ?? 0,
       pryHunter: prying?.art ?? (slam >= 0 ? slammed.art : null),

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171c19">
-  <meta name="description" content="Kasım gecesinde beş duraklık son dolmuş seferi.">
+  <meta name="description" content="Kasım gecesinde yedi gecelik son dolmuş seferi.">
   <title>Son Dolmuş</title>
   <link rel="icon" href="data:,">
 </head>
@@ -29,6 +29,8 @@
         <div class="mirror-glass" aria-hidden="true"></div>
       </div>
     </div>
+    <p id="radio" role="status" hidden><b id="radio-label"></b><span id="radio-text"></span></p>
+    <ul id="speech" aria-live="polite"></ul>
     <img id="hand" alt="" hidden>
     <div id="night-card" role="status" hidden><strong id="night-title"></strong><span id="night-rule"></span></div>
     <div id="dashboard" hidden>
@@ -51,7 +53,9 @@
           <p id="rule-door"></p>
         </div>
         <div id="nights" role="group"></div>
+        <button type="button" id="endless"><span id="endless-label"></span><small id="endless-note"></small></button>
         <button type="button" class="primary" id="start"></button>
+        <button type="button" class="secondary" id="open-book"></button>
         <p id="warning"></p>
       </div>
     </div>
@@ -61,11 +65,30 @@
       <div class="result-content">
         <h2 id="end-title"></h2>
         <p id="tally"></p>
+        <p id="found" hidden></p>
         <div id="losses" hidden><h3 id="loss-label"></h3><ul id="loss-list"></ul></div>
         <button type="button" class="primary" id="retry"></button>
         <button type="button" class="secondary" id="home"></button>
         <button type="button" class="secondary" id="share"></button>
         <input id="share-url" readonly hidden>
+      </div>
+    </section>
+    <section id="story" class="overlay" hidden aria-labelledby="story-title">
+      <img id="story-image" alt="">
+      <div class="story-content">
+        <h2 id="story-title"></h2>
+        <p id="story-text"></p>
+        <p id="story-voice" hidden></p>
+        <button type="button" class="primary" id="story-next"></button>
+      </div>
+    </section>
+    <section id="book" class="overlay" hidden aria-labelledby="book-title">
+      <div class="book-head"><h2 id="book-title"></h2><button type="button" class="secondary" id="close-book"></button></div>
+      <div class="book-pages">
+        <h3 id="beings-label"></h3>
+        <ul id="beings"></ul>
+        <h3 id="clues-label"></h3>
+        <ul id="clues"></ul>
       </div>
     </section>
     <div id="error" class="overlay" role="alert" hidden><p id="error-message"></p></div>

@@ -3,6 +3,8 @@ import { nightRules } from './nights.js';
 export const WALKERS = ['kadin', 'isci', 'yasli', 'ogrenci', 'hemsire', 'bekci'];
 export const REVERSED = ['kadin', 'isci', 'ogrenci'];
 export const HUNTERS = ['gulyabani', 'karakoncolos', 'alkarisi', 'hortlak', 'itbarak', 'carsamba'];
+// Gulyabani ignores the headlights and Alkarisi waits for the rider, so neither can overtake one.
+const OVERTAKERS = HUNTERS.filter(art => art !== 'gulyabani' && art !== 'alkarisi');
 const OPEN_PLACES = ['mezarlik', 'fabrika', 'sahil', 'hastane', 'okul', 'pazar', 'istasyon'];
 const QUIET_PLACES = ['kopru', 'tunel'];
 export const LOCATIONS = ['garaj', ...OPEN_PLACES, ...QUIET_PLACES, 'son'];
@@ -29,9 +31,49 @@ function shuffledBag(random, items) {
   };
 }
 
-export function createRoute(seed, night, tuning) {
-  const rules = nightRules(night);
-  const random = seededRandom((seed ^ Math.imul(night, 0x9e3779b1)) >>> 0);
+// Creatures keep the schedule of the night but each crosses the road in its own way.
+// Returns [seconds, distance] points; the walk between them is always continuous.
+export function crossing(art, delay, arrival, boarded, tuning) {
+  const length = arrival - delay;
+  // Runs, so it shows up late; with a rider still on the way it gives a little more warning.
+  if (art === 'itbarak') return [[Math.max(delay, arrival - (boarded ? tuning.runTime : tuning.runTime + 0.6)), 1], [arrival, 0]];
+  // Pretends to stop halfway.
+  if (art === 'carsamba') return [[delay, 1], [delay + length * 0.38, 0.5], [delay + length * 0.58, 0.5], [arrival, 0]];
+  // Stands still behind a walking rider and glides in once they are aboard.
+  if (art === 'alkarisi' && boarded - delay > 1) {
+    return [[delay, 1], [delay + (boarded - delay) * 0.7, 0.55], [boarded, 0.55], [arrival, 0]];
+  }
+  return [[delay, 1], [arrival, 0]];
+}
+
+const lieAbout = {
+  tek: 'empty', takip: 'empty', kapis: 'empty', bekle: 'empty',
+  cift: 'all', sahte: 'all', cifte: 'all', kos: 'all', kiyamet: 'all',
+  tuzak: 'wait', grup: 'wait', sikisik: 'wait'
+};
+
+// What the dispatcher says about each stop. Later on somebody else is on the line, too.
+function createCalls(random, stops, legs, rules, night) {
+  const calls = legs.map((leg, index) => {
+    const stop = stops[index];
+    if (!index || !stop || leg?.kind === 'lamp') return null;
+    // Now and then the dispatcher cannot tell either, so "not sure" never gives a fake away.
+    const unsure = stop.type === 'sahte' || night > 2 && ['takip', 'kapis'].includes(stop.type) && random() < 0.4;
+    return { place: stop.kind, message: unsure ? 'unsure' : stop.type, lie: false };
+  });
+  const open = calls.flatMap((call, index) => call ? [index] : []);
+  for (let left = rules.lies ?? 0; left > 0 && open.length; left--) {
+    // The first call of a night with lies is always one of them.
+    const at = left === rules.lies ? 0 : Math.floor(random() * open.length);
+    const [index] = open.splice(at, 1);
+    calls[index] = { ...calls[index], message: lieAbout[stops[index].type], lie: true };
+  }
+  return calls;
+}
+
+export function createRoute(seed, night, tuning, round = 0) {
+  const rules = nightRules(night, round);
+  const random = seededRandom((seed ^ Math.imul(night + round * 16, 0x9e3779b1)) >>> 0);
   const pick = items => items[Math.floor(random() * items.length)];
   const nextHunter = shuffledBag(random, HUNTERS);
   const nextOpenPlace = shuffledBag(random, OPEN_PLACES);
@@ -55,7 +97,15 @@ export function createRoute(seed, night, tuning) {
     const art = kind === 'copy' ? people[0] : pick(kind === 'reversed' ? REVERSED : others);
     return { kind, art, arrival, delay: 0 };
   };
-  const hunter = (arrival, delay = 0) => ({ kind: 'hunter', art: nextHunter(), arrival, delay });
+  const hunter = (arrival, delay = 0, boarded = 0) => {
+    const overtakes = arrival < boarded;
+    const art = nextHunter(name => !overtakes || OVERTAKERS.includes(name));
+    const path = crossing(art, delay, arrival, overtakes ? 0 : boarded, tuning);
+    const actor = { kind: 'hunter', art, arrival, delay: path[0][0], path };
+    // Karakoncolos calls out in a borrowed voice to keep the door open.
+    if (art === 'karakoncolos') actor.lure = overtakes || !boarded ? actor.delay + 0.7 : Math.max(boarded, delay) + 0.3;
+    return actor;
+  };
   const stroll = () => tuning.walkMin + random() * (tuning.walkMax - tuning.walkMin);
   const { margin } = rules;
   const { bridgeWait, bridgeWalk, slowWalk, overtake } = tuning;
@@ -68,7 +118,7 @@ export function createRoute(seed, night, tuning) {
     // A creature follows the rider.
     takip: () => {
       const rider = human(stroll());
-      return [rider, hunter(rider.arrival + margin)];
+      return [rider, hunter(rider.arrival + margin, 0, rider.arrival)];
     },
     // Two riders board and one of them is not a person.
     cift: () => {
@@ -83,11 +133,11 @@ export function createRoute(seed, night, tuning) {
     bekle: () => [human(bridgeWait + bridgeWalk, bridgeWait, 'yasli')],
     tuzak: () => [hunter(bridgeWait + tuning.walkMin + margin, bridgeWait)],
     // The creature is faster than the rider: only the headlights can hold it.
-    kapis: () => [human(slowWalk), hunter(slowWalk - overtake, chaseDelay)],
-    sikisik: () => [human(tuning.walkMin), human(slowWalk), hunter(slowWalk - overtake, chaseDelay)],
-    grup: () => [human(tuning.runFirst), human(tuning.runLast), hunter(tuning.runLast + margin)],
-    kos: () => [human(tuning.runFirst), fake(tuning.runSecond), human(tuning.runLast), hunter(tuning.runLast + margin)],
-    kiyamet: () => [human(tuning.runFirst), fake(tuning.runSecond), human(slowWalk), hunter(slowWalk - overtake, chaseDelay)]
+    kapis: () => [human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)],
+    sikisik: () => [human(tuning.walkMin), human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)],
+    grup: () => [human(tuning.runFirst), human(tuning.runLast), hunter(tuning.runLast + margin, 0, tuning.runLast)],
+    kos: () => [human(tuning.runFirst), fake(tuning.runSecond), human(tuning.runLast), hunter(tuning.runLast + margin, 0, tuning.runLast)],
+    kiyamet: () => [human(tuning.runFirst), fake(tuning.runSecond), human(slowWalk), hunter(slowWalk - overtake, chaseDelay, slowWalk)]
   };
 
   const stops = rules.stops.map((entry, index) => {
@@ -98,7 +148,7 @@ export function createRoute(seed, night, tuning) {
     if (night > 1 && !arrivals.some(actor => actor.kind === 'hunter')) {
       // Dawdling with the door open always ends badly.
       const last = Math.max(...arrivals.map(actor => actor.arrival));
-      arrivals.push({ ...hunter(last + tuning.dawdle, last + 1.2), late: true });
+      arrivals.push({ ...hunter(last + tuning.dawdle, last + 1.2, last), late: true });
     }
     return { kind: index === 0 ? 'garaj' : calm ? nextQuietPlace() : nextOpenPlace(), type, calm, arrivals };
   });
@@ -115,5 +165,6 @@ export function createRoute(seed, night, tuning) {
   for (const kind of ['pry', 'lamp']) {
     for (let left = rules[kind] - (rules.lesson === kind ? 1 : 0); left > 0; left--) place(kind);
   }
-  return { night, rules, stops, legs };
+  const calls = createCalls(seededRandom((seed ^ Math.imul(night + round * 16, 0x27d4eb2f)) >>> 0), stops, legs, rules, night);
+  return { night, rules, stops, legs, calls };
 }

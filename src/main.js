@@ -1,5 +1,5 @@
 import { createGame, TUNING } from './sim.js';
-import { clampNight, NIGHTS } from './nights.js';
+import { clampNight, ENDLESS, NIGHTS } from './nights.js';
 import { createRoute } from './stops.js';
 import { createArt } from './actors.js';
 import { createScene } from './scene.js';
@@ -31,15 +31,41 @@ let playing = false;
 let activated = false;
 let speed = 1;
 let paused = false;
+let quietUntil = 0;
 const warmedStops = new Set();
 let warmedFor = -1;
+let round = 0;
+let survived = 0;
+let record = Math.max(0, Math.trunc(Number(readPreference('record'))) || 0);
+let fresh = false;
+let told = false;
+const seen = new Set((readPreference('seen') ?? '').split(',').filter(Boolean));
+let found = [];
+
+function buildRound() {
+  ({ stops: route, legs } = createRoute(seed, night, TUNING, round));
+  warmedStops.clear();
+  warmedFor = -1;
+  game = createGame({ seed, startStop: round ? 1 : startStop, night, round });
+}
 
 function newRound() {
   seed = fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
-  ({ stops: route, legs } = createRoute(seed, night, TUNING));
-  warmedStops.clear();
-  warmedFor = -1;
-  game = createGame({ seed, startStop, night });
+  round = survived = 0;
+  fresh = told = false;
+  found = [];
+  buildRound();
+}
+
+// Remembers who was met; the notebook and first-time hints read from here.
+function discover(event) {
+  const name = event.type === 'meet' || event.type === 'pry' ? event.art :
+    event.type === 'caught' ? event.culprit : event.type === 'eject' && event.kind !== 'human' ? event.kind : null;
+  if (!name || seen.has(name)) return false;
+  seen.add(name);
+  found.push(name);
+  savePreference('seen', [...seen].join(','));
+  return true;
 }
 newRound();
 
@@ -52,6 +78,13 @@ function start() {
   if (!scene) return;
   const last = game.view();
   if (last.phase === 'result') {
+    if (last.passed && last.night < NIGHTS.length && !told) {
+      told = true;
+      unlock();
+      audio.story(false);
+      ui.story(last.night);
+      return;
+    }
     if (last.passed) night = clampNight(last.night + 1);
     newRound();
   }
@@ -76,7 +109,12 @@ function light() {
 
 const ui = createUI(art, signal, {
   start, door, light,
-  progress: () => ({ night, unlocked }),
+  progress: () => ({ night, unlocked, seen, found, record, fresh, total: survived }),
+  storyNext() {
+    if (playing) return;
+    if (game.view().night === NIGHTS.length) ui.result(game.view());
+    else start();
+  },
   night(value) {
     if (playing || value > unlocked) return;
     night = value;
@@ -84,7 +122,7 @@ const ui = createUI(art, signal, {
   },
   home() {
     if (playing) return;
-    if (game.view().passed) night = clampNight(night + 1);
+    if (game.view().phase === 'result' && game.view().passed) night = clampNight(night + 1);
     newRound();
     ui.home();
   },
@@ -129,10 +167,8 @@ function frame(now) {
     if (hunter) art.preload('cam-' + hunter.art);
   }
   const leg = view.phase === 'road' && view.leaving ? legs[view.stopIndex + 1] : null;
-  if (leg?.kind === 'pry') {
-    art.preload('cam-' + leg.art);
-    art.preload('parmak');
-  }
+  if (leg?.kind === 'pry') art.preload('cam-' + leg.art);
+  if (leg?.kind === 'pry' || view.windowHunter === 'hortlak') art.preload('parmak');
   const nextStop = view.phase === 'road' ? view.leaving ? view.stopIndex + 1 : view.stopIndex : -1;
   if (nextStop >= 0 && nextStop !== warmedFor) {
     // Fetch the next stop while driving so no placeholder ever shows at the door.
@@ -145,22 +181,43 @@ function frame(now) {
   }
   if (view.phase === 'road' && view.stopIndex === route.length - 1) {
     for (const rider of view.board) if (rider?.kind === 'human') art.preload('arka-' + rider.art);
+    if (night <= NIGHTS.length) art.preload(night === NIGHTS.length ? 'son-ayna' : 'ipucu-' + night);
   }
   for (const event of game.events) {
+    if (discover(event)) event.fresh = true;
     ui.handle(event, view);
     audio.event(event, view);
   }
   game.events.length = 0;
+  if (view.phase === 'result' && night === ENDLESS) {
+    survived += view.cleared;
+    if (view.passed) {
+      // Dawn never comes: the next round starts right where this one ended.
+      round++;
+      buildRound();
+      audio.reset();
+      ui.begin(game.view());
+      schedule();
+      return;
+    }
+    fresh = survived > record;
+    if (fresh) savePreference('record', String(record = survived));
+  }
   ui.update(view);
   audio.update(view, true);
   scene.render(view, dt);
   if (view.phase === 'result') {
-    if (view.passed && night === unlocked && night < NIGHTS.length) {
+    if (view.passed && night === unlocked && night <= NIGHTS.length) {
       unlocked = night + 1;
       savePreference('night', String(unlocked));
     }
     playing = false;
     previous = null;
+    quietUntil = performance.now() + 1100;
+    if (view.passed && night === NIGHTS.length) {
+      audio.story(true);
+      ui.story(night);
+    }
   }
   schedule();
 }
@@ -188,6 +245,8 @@ try {
 }
 
 function onKey(event) {
+  // A door press that comes too late must not skip the result screen.
+  if (!playing && event.code === 'Space' && performance.now() < quietUntil) event.preventDefault();
   if (!playing || event.code !== 'Space' && event.code !== 'KeyF') return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   event.preventDefault();
@@ -235,7 +294,7 @@ if (scene) {
 
 if (params.get('test') === '1') {
   window.__game = Object.freeze({
-    state: () => ({ ...game.state(), rows: scene?.headRows(game.view()) ?? [] }),
+    state: () => ({ ...game.state(), survived, rows: scene?.headRows(game.view()) ?? [] }),
     pause() {
       paused = true;
       visibility();

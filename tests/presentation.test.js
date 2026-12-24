@@ -152,7 +152,8 @@ test('Every character and place has all of its drawings', () => {
   const needed = [
     ...WALKERS, ...WALKERS.map(art => 'arka-' + art), ...REVERSED.map(art => 'ters-' + art),
     ...HUNTERS.flatMap(art => [art, 'cam-' + art, 'yuz-' + art]), 'yuz-yok',
-    ...LOCATIONS.map(kind => 'durak-' + kind), 'kapak', 'el-para', 'el-izi', 'parmak'
+    ...LOCATIONS.map(kind => 'durak-' + kind), 'kapak', 'el-para', 'el-izi', 'parmak',
+    ...[1, 2, 3, 4, 5, 6].map(night => 'ipucu-' + night), 'son-ayna'
   ];
   assert.deepEqual(needed.filter(name => !files.has(name + '.webp')), []);
 });

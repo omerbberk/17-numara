@@ -93,6 +93,41 @@ export function createAudio(muted) {
     envelope(source, filter('lowpass', from * 4), gain, length, delay, hold);
   }
 
+  // Wordless voices: the same line always comes out with exactly the same melody.
+  const pitches = { kadin: 206, isci: 121, yasli: 97, ogrenci: 154, hemsire: 231, bekci: 109 };
+  const vowels = [[640, 0.11], [430, 0.09], [820, 0.13], [350, 0.10], [560, 0.12]];
+
+  function murmur(pitch, salt, syllables, gain, delay = 0, radioed = false, pace = 1) {
+    let at = delay;
+    for (let index = 0; index < syllables; index++) {
+      const roll = Math.imul(salt * 31 + index * 17 + 7, 2654435761) >>> 0;
+      const [formant, length] = vowels[roll % vowels.length];
+      const lift = pitch * (1 + ((roll >>> 8) % 100 - 50) / 260 - index * 0.012);
+      const source = context.createOscillator();
+      source.type = 'sawtooth';
+      source.frequency.setValueAtTime(lift, context.currentTime + at);
+      source.frequency.linearRampToValueAtTime(lift * 0.93, context.currentTime + at + length * pace);
+      envelope(source, filter('bandpass', radioed ? 1500 + formant * 0.6 : formant * (pitch > 170 ? 1.25 : 1), radioed ? 2.6 : 1.7),
+        gain, length * pace + 0.05, at);
+      at += (length + ((roll >>> 16) % 5) * 0.012) * pace;
+    }
+    return at;
+  }
+
+  function speak({ voice, line }) {
+    const salt = voice.length * 7 + voice.charCodeAt(0) + (line === 'lure' ? 5 : line * 3);
+    murmur(pitches[voice], salt, line === 'lure' ? 4 : 6 + salt % 3, 0.23);
+  }
+
+  function dispatch(call) {
+    air(0.07, 0.17, 2100);
+    air(1.9, 0.05, 1900, 'bandpass', 0.05, 1.5);
+    const end = murmur(call.lie ? 83 : 132, call.message.length * 5 + call.place.length, 11, 0.19, 0.14, true, call.lie ? 1.32 : 1);
+    // The real dispatcher always signs off. The other one just stays on the line.
+    if (call.lie) air(1.1, 0.07, 480, 'bandpass', end);
+    else tone(1240, 1235, 0.11, 0.075, 'sine', end + 0.04, 0.07);
+  }
+
   function coin() {
     tone(2310, 1710, 0.18, 0.12, 'sine');
     tone(3850, 2610, 0.16, 0.085, 'sine', 0.052);
@@ -141,6 +176,12 @@ export function createAudio(muted) {
         case 'closing':
           air(event.type === 'opening' ? TUNING.opening : TUNING.closing, 0.20, 1450);
           tone(87, 45, 0.16, 0.1, 'triangle', 0.20);
+          break;
+        case 'radio':
+          dispatch(event);
+          break;
+        case 'speak':
+          speak(event);
           break;
         case 'board':
         case 'hand':
@@ -211,6 +252,21 @@ export function createAudio(muted) {
           break;
         }
       }
+    },
+    // Paper for a clue; for the last one, the line opens once more after a long silence.
+    story(last) {
+      if (!context || muted) return;
+      if (!last) {
+        air(0.16, 0.13, 3300, 'highpass');
+        air(0.24, 0.10, 2500, 'highpass', 0.19);
+        tone(58, 41, 2.6, 0.16, 'sine', 0.3);
+        return;
+      }
+      tone(62, 34, 5.2, 0.30, 'sine', 0.2, 2.4);
+      air(4.4, 0.05, 420, 'bandpass', 0.4, 2.6);
+      air(0.07, 0.15, 2100, 'bandpass', 5.4);
+      const end = murmur(132, 41, 9, 0.17, 5.5, true);
+      tone(1240, 1235, 0.11, 0.075, 'sine', end + 0.04, 0.07);
     },
     dispose() {
       context?.close().catch(() => {});
