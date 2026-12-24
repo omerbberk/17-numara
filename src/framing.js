@@ -100,6 +100,20 @@ export function createWalk(camera, frame, stop, aperture, shift = 0) {
   };
 }
 
+const strides = { gulyabani: 6, itbarak: 7, hortlak: 9, carsamba: 13, karakoncolos: 11, alkarisi: 1 };
+
+// Creatures lurch step by step, but every step is travelled: they never skip ground.
+export function stalk(art, distance) {
+  const count = strides[art] ?? 9;
+  const walked = MathUtils.clamp(1 - distance, 0, 1) * count;
+  if (count === 1) return { distance: 1 - walked, frame: 0 };
+  const step = Math.min(count - 1, Math.floor(walked));
+  return {
+    distance: 1 - (step + MathUtils.smoothstep(walked - step, 0.1, 0.9)) / count,
+    frame: step % 2
+  };
+}
+
 export function bendWalk(walk, distance, screen) {
   const bend = MathUtils.clamp((walk.near - 1 / distance) / (walk.near - walk.far), 0, 1.1);
   screen.x += walk.shiftX * bend + walk.slide;

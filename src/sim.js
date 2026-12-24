@@ -10,7 +10,7 @@ export const TUNING = Object.freeze({
   ejectDark: 0.24, handDelay: 0.08, handLength: 2.65, captionLength: 3.6,
   mirrorGrace: 0.75, strikeDark: 0.1, strikeLength: 0.8, unloadEvery: 0.7, dawnPause: 1.15, dawnWalk: 2.7, dawnGlance: 1.25, dawnGlanceEnd: 1.93,
   windowRide: 1, windowFade: 0.48,
-  quietLead: 1.45, omenStart: 1.1, omenLength: 2.35, stalkFps: 8,
+  quietLead: 1.45, omenStart: 1.1, omenLength: 2.35,
   footstepEvery: 0.46, windowHit: 0.35, windowRelease: 2.1, ejectionVisible: 2, cameraShake: 0.28
 });
 

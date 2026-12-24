@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, Vector3, Vector4 } from 'three';
-import { bendWalk, canvasResolution, createWalk, doorAperture, frameDoor, headRoom, stopCrop, WALK_LENGTH } from '../src/framing.js';
+import { bendWalk, canvasResolution, createWalk, doorAperture, frameDoor, headRoom, stalk, stopCrop, WALK_LENGTH } from '../src/framing.js';
+import { HUNTERS } from '../src/stops.js';
 import { mirrorHeadRows } from '../src/mirror.js';
 import { hideDriverSeat } from '../src/cabin.js';
 
@@ -121,6 +122,22 @@ test('Walkers keep their feet on the painted ground at every stop and in both fr
         [lastFoot, lastSize] = [plateY, size];
       }
     }
+  }
+});
+
+test('Creatures never skip ground: every frame of the walk is a small step forward', () => {
+  // Three seconds is the shortest walk in the game.
+  const frames = 3 * 60;
+  for (const art of HUNTERS) {
+    let last = stalk(art, 1).distance;
+    assert.equal(last, 1);
+    for (let frame = 1; frame <= frames; frame++) {
+      const { distance } = stalk(art, 1 - frame / frames);
+      assert(distance <= last + 1e-9, art + ' walks backward');
+      assert(last - distance < 0.013, `${art} jumps ${(last - distance).toFixed(3)}`);
+      last = distance;
+    }
+    assert(Math.abs(last) < 1e-9);
   }
 });
 

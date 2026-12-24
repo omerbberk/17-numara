@@ -21,7 +21,12 @@ export function createStops(seed, tuning) {
   const nextPerson = () => crowd.length ? crowd.splice(Math.floor(random() * crowd.length), 1)[0] : 'yasli';
   const human = (arrival = tuning.walkMin + random() * (tuning.walkMax - tuning.walkMin), art = nextPerson()) =>
     ({ kind: 'human', art, arrival, delay: 0 });
-  const hunter = (art, arrival) => ({ kind: 'hunter', art, arrival, delay: 0 });
+  // Creatures come out of a shuffled bag, so a run never repeats one early.
+  const bag = [];
+  const hunter = arrival => {
+    if (!bag.length) bag.push(...HUNTERS);
+    return { kind: 'hunter', art: bag.splice(Math.floor(random() * bag.length), 1)[0], arrival, delay: 0 };
+  };
   const garageHuman = human();
   const graveHuman = human();
   const factoryHuman = human(tuning.walkMin);
@@ -39,18 +44,18 @@ export function createStops(seed, tuning) {
       human(tuning.runFirst),
       { ...human(tuning.runSecond, pick(REVERSED)), kind: 'reversed' },
       human(tuning.runLast),
-      hunter('karakoncolos', tuning.runLast + tuning.hunterLater)
+      hunter(tuning.runLast + tuning.hunterLater)
     ]
   };
   if (random() < 0.24) {
-    bridge.arrivals = [hunter('alkarisi', tuning.bridgeWait + tuning.bridgeWalk + tuning.hunterLater)];
+    bridge.arrivals = [hunter(tuning.bridgeWait + tuning.bridgeWalk + tuning.hunterLater)];
     bridge.arrivals[0].delay = tuning.bridgeWait;
   }
   const lastStops = random() < 0.5 ? [bridge, coast] : [coast, bridge];
 
   return [
     { kind: 'garaj', arrivals: [garageHuman] },
-    { kind: 'mezarlik', arrivals: [graveHuman, hunter('gulyabani', graveHuman.arrival + tuning.hunterFirst)] },
+    { kind: 'mezarlik', arrivals: [graveHuman, hunter(graveHuman.arrival + tuning.hunterFirst)] },
     { kind: 'fabrika', arrivals: [factoryHuman, absent] },
     ...lastStops
   ];

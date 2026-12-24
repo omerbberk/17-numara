@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS, seededRandom } from './stops.js';
 import { TUNING } from './sim.js';
-import { bendWalk, createWalk, headRoom, stopMotion, WALK_LENGTH } from './framing.js';
+import { bendWalk, createWalk, headRoom, stalk, stopMotion, WALK_LENGTH } from './framing.js';
 
 const palette = {
   kadin: ['#826b60', '#564039', '#c1a58a'],
@@ -332,15 +332,7 @@ export function createActors(scene, art) {
   function pose(actor, time) {
     const monster = actor.kind === 'hunter';
     if (!monster) return { frame: Math.floor(time * (actor.art === 'yasli' ? 2.8 : 4.7)) % 2, distance: actor.distance, mobile: true };
-    const sample = Math.floor(time * TUNING.stalkFps);
-    const uneven = sample - [0, 1, 2, 0, 1, 0, 1, 2, 3, 0, 1][sample % 11];
-    const lag = (sample - uneven) / TUNING.stalkFps;
-    let distance = actor.distance + lag * 0.23;
-    if (actor.distance > 0.10 && actor.distance < 0.57) {
-      const hold = actor.art === 'alkarisi' ? 0.36 : 0.24;
-      distance = Math.ceil(distance / hold) * hold;
-    }
-    return { frame: actor.art === 'alkarisi' ? 0 : uneven % 2, distance: Math.min(1, distance), mobile: false };
+    return { ...stalk(actor.art, actor.distance), mobile: false };
   }
 
   function show(slot, actor, placement, camera, minTop, walk) {
@@ -398,16 +390,16 @@ export function createActors(scene, art) {
       for (const actor of view.outside) {
         if (actor.kind === 'hunter' && view.glassHit >= 0) continue;
         const time = view.time + actor.index * 0.14;
-        const stalk = pose(actor, time);
+        const gait = pose(actor, time);
         const shut = view.phase === 'closing' || view.phase === 'road';
         const atWindow = shut && actor.near;
         // Riders left out of reach stay on the pavement and slip away with the stop.
         if (view.phase === 'road' && !actor.near && reveal <= 0) continue;
         const depart = view.phase === 'road' && atWindow ? Math.max(0, view.seconds - 0.9) * 5.5 : 0;
         const intercept = !atWindow ? 0 : view.phase === 'road' ? 1 :
-          Math.min(1, view.seconds / TUNING.windowHit) ** 4;
+          Math.min(1, view.seconds / TUNING.windowHit) ** 2;
         const lane = (actor.index % 3 - 1) * 0.47 + Math.floor(actor.index / 3) * 0.19;
-        const distance = stalk.distance * (1 - intercept);
+        const distance = gait.distance * (1 - intercept);
         const hunter = actor.kind === 'hunter';
         const light = hunter ? 0.72 * (0.32 + 0.85 * (1 - distance)) : 0.93 * (0.56 + 0.61 * (1 - distance));
         const arrive = hunter ? Math.min(1, (1 - distance) * 4) : view.phase === 'opening' ? view.door : 1;
@@ -415,8 +407,8 @@ export function createActors(scene, art) {
           x: lane * (0.60 + 0.4 * distance) + intercept * 0.05 + depart * 0.42 - actor.entry * 0.10,
           depth: 0.16 + distance * WALK_LENGTH + depart - actor.entry * 0.11,
           base, time, light, opacity: arrive * (atWindow ? Math.max(0, 1 - depart * 0.18) : reveal),
-          frame: view.phase === 'open' || hunter ? stalk.frame : 0,
-          bob: reduced ? 0 : 0.039, walking: stalk.mobile && view.phase === 'open'
+          frame: view.phase === 'open' || hunter ? gait.frame : 0,
+          bob: reduced ? 0 : 0.039, walking: gait.mobile && view.phase === 'open'
         }, camera, minTop, atWindow ? walk : painted);
       }
       for (const rider of view.ejections) {
