@@ -35,21 +35,47 @@ test('All possible humans get home with perfect play over 200 seeds', () => {
   }
 });
 
-test('Rushing every door brings home only the garage passenger, who always gets to board', () => {
-  const state = play(77, game => game.pressDoor());
-  assert.equal(state.ending, 'home');
-  assert.equal(state.humansHome, 1);
+test('Mashing the door never reaches dawn, whatever the seed or the rhythm', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    for (const dt of [0.02, 0.05, 0.13]) {
+      const state = play(seed, game => game.pressDoor(), dt);
+      assert.equal(state.ending, 'mirror', 'seed ' + seed);
+      assert.equal(state.humansHome, 0);
+    }
+  }
 });
 
-test('The garage door refuses to close on the first passenger and says why', () => {
+test('The garage door closes on the first press and something else takes the seat', () => {
   const game = createGame({ seed: 123 });
   game.step(TUNING.roadEmpty + TUNING.approach + TUNING.opening);
   assert(game.view().coming);
-  assert(!game.pressDoor());
-  assert(game.events.some(event => event.type === 'wait'));
-  while (game.view().coming) game.step(TUNING.fixedStep);
-  assert.equal(game.state().count, 1);
   assert(game.pressDoor());
+  assert.equal(game.state().phase, 'closing');
+  assert.equal(game.state().count, 0);
+  game.step(TUNING.closing);
+  assert.equal(game.state().phase, 'road');
+  assert.deepEqual(game.state().aboard.map(rider => rider.kind), ['absent']);
+  assert.equal(game.state().count, 1);
+});
+
+test('Shutting out only a creature lets nothing aboard', () => {
+  const game = createGame({ seed: 123, startStop: 2 });
+  game.step(TUNING.approach + TUNING.opening);
+  while (game.state().outside.some(actor => actor.kind === 'human')) game.step(TUNING.fixedStep);
+  assert(game.pressDoor());
+  game.step(TUNING.closing);
+  assert.deepEqual(game.state().aboard.map(rider => rider.kind), ['human']);
+});
+
+test('A door press during the brake is kept and closes the door right after it', () => {
+  const game = createGame({ seed: 123, startStop: 2 });
+  game.step(TUNING.approach + TUNING.opening);
+  while (!game.state().count) game.step(TUNING.fixedStep);
+  assert(game.tapSeat(game.state().aboard[0].seat));
+  assert(game.pressDoor());
+  assert.equal(game.state().phase, 'open');
+  game.step(TUNING.ejectLength + TUNING.fixedStep);
+  assert.equal(game.state().phase, 'closing');
 });
 
 test('Closing early leaves distant figures on the pavement instead of on the glass', () => {

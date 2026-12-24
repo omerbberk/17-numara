@@ -50,6 +50,8 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
   let face = null;
   let initialRoad = first === 0;
   let holdUntil = 0;
+  let doorQueued = false;
+  let forsaken = null;
   let darkUntil = 0;
   let handAt = -Infinity;
   let handShown = false;
@@ -87,22 +89,28 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       arrivalTick: ceilTick(actor.arrival), delayTick: ceilTick(actor.delay), status: 'waiting'
     }));
     nextStep = 0;
+    doorQueued = false;
+    forsaken = null;
     switchTo('opening');
   }
 
   function beginRoad() {
+    // A seat denied to a person does not stay empty.
+    if (forsaken) boardActor({ kind: 'absent', art: forsaken });
+    forsaken = null;
     roadDuration = stopIndex === route.length - 1 ? TUNING.roadFinal :
       count ? TUNING.roadFull : TUNING.roadEmpty;
     switchTo('road');
   }
 
   function pressDoor() {
-    if (phase !== 'open' || tick < holdUntil) return false;
-    // The first passenger teaches the door, so the garage waits for them to board.
-    if (stopIndex === 0 && platform.some(actor => actor.kind === 'human' && actor.status === 'waiting')) {
-      emit('wait');
-      return false;
+    if (phase !== 'open') return false;
+    // A press during the brake is kept and takes effect as soon as it ends.
+    if (tick < holdUntil) {
+      doorQueued = true;
+      return true;
     }
+    doorQueued = false;
     let left = 0;
     for (const actor of platform) {
       if (actor.status === 'waiting') {
@@ -110,6 +118,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
         actor.near = actor.closedDistance <= (actor.kind === 'hunter' ? TUNING.hunterReach : TUNING.humanReach);
         if (actor.kind === 'human') {
           recordLoss(stopIndex);
+          forsaken ??= actor.art;
           left++;
         }
       }
@@ -146,7 +155,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     const seat = actor.kind === 'human' ? order.indexOf(null) : order.find(index => !board[index]);
     board[seat] = { kind: actor.kind, art: actor.art, origin: stopIndex };
     count++;
-    emit('board', { seat });
+    emit('board', { seat, kind: actor.kind });
   }
 
   function blink() {
@@ -194,6 +203,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
     tick++;
     if (tick === handAt && phase === 'road' && board.some(rider => rider?.kind === 'absent')) emit('hand');
     if (tick < holdUntil) return;
+    if (doorQueued) pressDoor();
     elapsed++;
     switch (phase) {
       case 'road':
@@ -307,7 +317,7 @@ export function createGame({ seed = 1, startStop = 1 } = {}) {
       windowHunter: hunter?.near ? hunter.art : null,
       door: phase === 'opening' || phase === 'dawn' ? clamp(seconds / TUNING.opening) : phase === 'open' ? 1 :
         phase === 'closing' ? 1 - clamp(seconds / TUNING.closing) : 0,
-      canClose: phase === 'open' && tick >= holdUntil,
+      canClose: phase === 'open',
       dark: tick < darkUntil, braking: tick < holdUntil,
       shake: clamp(1 - (tick - shakeAt) * TUNING.fixedStep / TUNING.cameraShake),
       hand: board.some(rider => rider?.kind === 'absent') &&

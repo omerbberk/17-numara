@@ -138,7 +138,8 @@ export function createUI(art, signal, actions) {
       setText(stopName, copy[view.stopKind]);
     }
     setText(count, String(view.count).padStart(2, '0'));
-    setText(status, view.canClose ? view.coming ? copy.coming : view.calm ? copy.nobody : copy.doorHelp : view.braking ? copy.braking : copy[view.phase] ?? '');
+    setText(status, view.braking ? copy.braking : !view.canClose ? copy[view.phase] ?? '' :
+      view.coming ? copy.coming : view.calm ? copy.nobody : copy.doorHelp);
     door.disabled = !view.canClose;
     door.toggleAttribute('data-waiting', view.coming || view.calm);
     door.toggleAttribute('data-pressed', view.phase === 'closing' && view.seconds < 0.16);
@@ -177,8 +178,7 @@ export function createUI(art, signal, actions) {
       if (event.stopKind === 'mezarlik') key = 'grave';
       if (event.stopKind === 'kopru') key = 'bridge';
     }
-    if (event.type === 'board' && view.stopKind === 'garaj') key = 'firstBoarded';
-    if (event.type === 'wait') key = 'wait';
+    if (event.type === 'board' && event.kind === 'human' && view.stopKind === 'garaj') key = 'firstBoarded';
     if (event.type === 'left') key = 'left';
     if (event.type === 'hand') key = 'hand';
     if (event.type === 'blink' && view.board.some(rider => rider?.kind === 'reversed')) key = 'coast';
