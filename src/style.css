@@ -891,6 +891,15 @@ h1 { font-size: clamp(52px, min(10.5vw, 15vh), 152px); }
   #fare-coin { width: 46px; }
   #fare-options button { min-width: 44px; min-height: 44px; }
 }
+/* The one on the road wants an answer: the same tray, with words instead of money. */
+#fare[data-ask] { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 9px 10px 14px; }
+#fare[data-ask] #fare-coin { display: none; }
+#fare[data-ask] p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 14px; }
+#fare[data-ask] #fare-text { font: italic 600 clamp(19px, 3vh, 32px)/1.15 Georgia, serif; color: #f2dfb6; }
+#fare[data-ask] #fare-ask { font: 600 clamp(14px, 1.9vh, 20px)/1.2 system-ui, sans-serif; color: #c4ce64; }
+#fare[data-ask] #fare-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#fare[data-ask] #fare-options button { min-width: 0; padding: 4px; font: 700 clamp(14px, 2.1vh, 23px)/1.12 system-ui, sans-serif; overflow-wrap: anywhere; }
+.mode[data-winter] { border-color: #9fb4c4; }
 @media (prefers-reduced-motion: reduce) {
   #fare { animation: none; }
 }

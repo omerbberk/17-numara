@@ -85,7 +85,7 @@ export const NIGHTS = Object.freeze([
     fare: 1, fareLength: 3.8, note: 1, fork: 1, forkLength: 3.8, tail: 2, tailLength: 1.8
   }
 ].map(rules => Object.freeze({
-  pry: 0, lamp: 0, ahead: 0, stall: 0, lies: 0, fare: 0, note: 0, fork: 0, tail: 0, snow: false, ...rules
+  ask: 0, pry: 0, lamp: 0, ahead: 0, stall: 0, lies: 0, fare: 0, note: 0, fork: 0, tail: 0, snow: false, ...rules
 })));
 
 // The night after the last one never ends: it is a chain of ever harder rounds.
@@ -118,9 +118,16 @@ export function clampNight(night) {
   return Math.min(ENDLESS, Math.max(1, Math.trunc(Number(night)) || 1));
 }
 
-export function nightRules(night, round = 0, silent = false) {
+// From Christmas to Epiphany the old stories let Karakoncolos out on the roads.
+export function isWinter(day) {
+  const date = day % 10000;
+  return date >= 1225 || date <= 106;
+}
+
+export function nightRules(night, round = 0, silent = false, winter = false) {
   if (night === DAILY) {
-    return round < dailyNights.length ? NIGHTS[dailyNights[round] - 1] : endlessRules(round - dailyNights.length + 2);
+    const rules = round < dailyNights.length ? NIGHTS[dailyNights[round] - 1] : endlessRules(round - dailyNights.length + 2);
+    return winter ? { ...rules, snow: true, ask: round ? 1 : 2, askLength: Math.max(3.6, 7 - round * 0.6) } : rules;
   }
   const rules = clampNight(night) === ENDLESS ? endlessRules(round) : NIGHTS[clampNight(night) - 1];
   return silent ? quiet(rules) : rules;

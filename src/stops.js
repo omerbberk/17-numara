@@ -7,6 +7,8 @@ export const HUNTERS = ['gulyabani', 'karakoncolos', 'alkarisi', 'hortlak', 'itb
 const OVERTAKERS = HUNTERS.filter(art => art !== 'gulyabani' && art !== 'alkarisi');
 const OPEN_PLACES = ['mezarlik', 'fabrika', 'sahil', 'hastane', 'okul', 'pazar', 'istasyon'];
 const QUIET_PLACES = ['kopru', 'tunel'];
+// How many questions there are, and how many right and wrong answers each of them has.
+export const RIDDLES = Object.freeze({ questions: 4, answers: 6 });
 export const LOCATIONS = ['garaj', ...OPEN_PLACES, ...QUIET_PLACES, 'son'];
 
 export function seededRandom(seed) {
@@ -74,8 +76,8 @@ function createCalls(random, stops, legs, rules, night) {
   return calls;
 }
 
-export function createRoute(seed, night, tuning, round = 0, silent = false) {
-  const rules = nightRules(night, round, silent);
+export function createRoute(seed, night, tuning, round = 0, silent = false, winter = false) {
+  const rules = nightRules(night, round, silent, winter);
   const random = seededRandom((seed ^ Math.imul(night + round * 16, 0x9e3779b1)) >>> 0);
   const pick = items => items[Math.floor(random() * items.length)];
   const nextHunter = shuffledBag(random, HUNTERS);
@@ -189,7 +191,16 @@ export function createRoute(seed, night, tuning, round = 0, silent = false) {
     extra.kind = pick(OPEN_PLACES.filter(place => !near.includes(place)));
     return { kind: 'fork', closed, lie: lie && !silent, left: random() < 0.5 ? 'bridge' : 'long', extra };
   };
+  // Karakoncolos asks where you come from and where you go. Only one of the answers has the right word in it.
+  const nextQuestion = shuffledBag(random, [...Array(RIDDLES.questions).keys()]);
+  const riddle = () => {
+    const wrong = [...Array(RIDDLES.answers).keys()];
+    const options = [false, false].map(right => ({ right, text: wrong.splice(Math.floor(random() * wrong.length), 1)[0] }));
+    options.splice(Math.floor(random() * 3), 0, { right: true, text: Math.floor(random() * RIDDLES.answers) });
+    return { kind: 'ask', art: 'karakoncolos', question: nextQuestion(), options };
+  };
   const build = (kind, index, first) => {
+    if (kind === 'ask') return riddle();
     if (kind === 'ahead') return { kind, ...stranger() };
     if (kind === 'fork') return fork(index, first);
     if (kind === 'fare' || kind === 'note' || kind === 'tail') return { kind };
@@ -200,11 +211,12 @@ export function createRoute(seed, night, tuning, round = 0, silent = false) {
     if (!free.length) return;
     // Some of it only matters with a stranger aboard, the rest should not come right after one.
     const wanted = free.filter(index => ['fare', 'note', 'tail'].includes(kind) === faked(index));
-    const index = pick(wanted.length ? wanted : free);
+    // The first question comes early, so nobody has to wait for it.
+    const index = kind === 'ask' && !legs.some(leg => leg?.kind === 'ask') ? free[0] : pick(wanted.length ? wanted : free);
     legs[index] = build(kind, index, false);
   };
   if (rules.lesson) legs[1] = build(rules.lesson, 1, true);
-  for (const kind of ['tail', 'pry', 'lamp', 'stall', 'ahead', 'fork', 'note', 'fare']) {
+  for (const kind of ['ask', 'tail', 'pry', 'lamp', 'stall', 'ahead', 'fork', 'note', 'fare']) {
     for (let left = rules[kind] - (rules.lesson === kind ? 1 : 0); left > 0; left--) place(kind);
   }
   const calls = createCalls(seededRandom((seed ^ Math.imul(night + round * 16, 0x27d4eb2f)) >>> 0), stops, legs, rules, night);
