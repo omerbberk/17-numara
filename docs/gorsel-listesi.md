@@ -1,4 +1,4 @@
-# Görsel listesi (iki iş emrinin ortak sözleşmesi)
+# Görsel listesi
 
 Klasör: `public/art/`. Biçim: WebP. Saydam olması gerekenlerde gerçek alfa kanalı. Toplam 5 MB altı.
 
