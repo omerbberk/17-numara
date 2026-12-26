@@ -1,6 +1,6 @@
 export const strings = {
   tr: {
-    game: 'Son Dolmuş', sign: 'SON SEFER', intro: 'Kasım gecesi. Son sefer senin.',
+    game: '17 Numara', sign: 'SON SEFER', intro: 'Kasım gecesi. Son sefer senin.',
     warning: 'Ani korku içerir. Sesle oyna.',
     start: 'Kontağı çevir', retry: 'Geceyi tekrarla', next: 'Sonraki gece', again: 'Tekrar oyna', home: 'Geceler', share: 'Paylaş', copied: 'Bağlantı kopyalandı',
     shareLink: 'Tur bağlantısı', door: 'KAPI', doorHelp: 'Kapat ve yürü', seat: 'Koltuk',
@@ -105,8 +105,8 @@ export const strings = {
     },
     itemPicked: 'Torpidodan bir şey al.', itemDaily: 'Günün seferinde torpido boş.', warded: 'Nazar boncuğu çatladı.', tapeWarps: 'Şarkı bozuldu. Yakında biri var.',
     daily: 'Günün seferi', dailyNew: 'Bugün oynamadın', dailyBest: count => `Bugün ${count} durak`, dailyLocked: '1. geceyi geçince',
-    dailyResult: (count, tries) => `Bugün ${count} durak dayandın. ${tries}. deneme.`, dailyShare: (date, count, tries) => `Son Dolmuş, ${date}: ${count} durak dayandım (${tries}. deneme).`,
-    endlessShare: count => `Son Dolmuş, sonsuz gece: ${count} durak dayandım.`, cardStops: count => `${count} durak`, cardTry: count => `${count}. deneme`,
+    dailyResult: (count, tries) => `Bugün ${count} durak dayandın. ${tries}. deneme.`, dailyShare: (date, count, tries) => `17 Numara, ${date}: ${count} durak dayandım (${tries}. deneme).`,
+    endlessShare: count => `17 Numara, sonsuz gece: ${count} durak dayandım.`, cardStops: count => `${count} durak`, cardTry: count => `${count}. deneme`,
     save: 'Görseli kaydet', copyText: 'Yazıyı kopyala', textCopied: 'Yazı kopyalandı',
     goOn: 'Devam', endless: 'Sonsuz gece', round: number => `${number}. sefer`,
     record: count => `Rekor ${count} durak`, endlessLocked: '14. geceyi geçince',
@@ -142,7 +142,7 @@ export const strings = {
     lostGl: 'Görüntü bağlantısı kesildi. Sekmeyi yenileyip tekrar dene.'
   },
   en: {
-    game: 'Last Minibus', sign: 'LAST RUN', intro: 'A November night. The last run is yours.',
+    game: 'Number 17', sign: 'LAST RUN', intro: 'A November night. The last run is yours.',
     warning: 'Contains jumpscares. Play with sound.',
     start: 'Start the engine', retry: 'Retry the night', next: 'Next night', again: 'Play again', home: 'Nights', share: 'Share', copied: 'Link copied',
     shareLink: 'Run link', door: 'DOOR', doorHelp: 'Close and drive', seat: 'Seat',
@@ -247,8 +247,8 @@ export const strings = {
     },
     itemPicked: 'Take one thing from the glovebox.', itemDaily: 'The glovebox stays empty on today’s run.', warded: 'The bead cracked.', tapeWarps: 'The song is warping. Something is close.',
     daily: 'Today’s run', dailyNew: 'Not played today', dailyBest: count => `Today: ${count} ${count === 1 ? 'stop' : 'stops'}`, dailyLocked: 'After night 1',
-    dailyResult: (count, tries) => `You lasted ${count} ${count === 1 ? 'stop' : 'stops'} today. Try ${tries}.`, dailyShare: (date, count, tries) => `Last Minibus, ${date}: I lasted ${count} ${count === 1 ? 'stop' : 'stops'} (try ${tries}).`,
-    endlessShare: count => `Last Minibus, endless night: I lasted ${count} ${count === 1 ? 'stop' : 'stops'}.`, cardStops: count => `${count} ${count === 1 ? 'stop' : 'stops'}`, cardTry: count => `Try ${count}`,
+    dailyResult: (count, tries) => `You lasted ${count} ${count === 1 ? 'stop' : 'stops'} today. Try ${tries}.`, dailyShare: (date, count, tries) => `Number 17, ${date}: I lasted ${count} ${count === 1 ? 'stop' : 'stops'} (try ${tries}).`,
+    endlessShare: count => `Number 17, endless night: I lasted ${count} ${count === 1 ? 'stop' : 'stops'}.`, cardStops: count => `${count} ${count === 1 ? 'stop' : 'stops'}`, cardTry: count => `Try ${count}`,
     save: 'Save picture', copyText: 'Copy text', textCopied: 'Text copied',
     goOn: 'Go on', endless: 'Endless night', round: number => `Run ${number}`,
     record: count => `Best: ${count} stops`, endlessLocked: 'After night 14',

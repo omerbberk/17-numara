@@ -595,7 +595,7 @@ export function createUI(art, signal, actions) {
   });
 
   async function shareCard({ blob, text, url }) {
-    const file = new File([blob], 'son-dolmus.png', { type: 'image/png' });
+    const file = new File([blob], '17-numara.png', { type: 'image/png' });
     const data = { files: [file], text, ...(url && { url }) };
     // Phones open their own share sheet; computers get the picture to save.
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.(data)) {

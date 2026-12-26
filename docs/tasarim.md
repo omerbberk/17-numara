@@ -1,4 +1,6 @@
-# Son Dolmuş
+# 17 Numara
+
+Eski adı Son Dolmuş (27 Aralık 2026’ya kadar). Adres, depo ve kayıt anahtarları `son-dolmus` olarak kaldı; anahtarlar değişirse oyuncuların ilerlemesi silinir.
 
 > **Geçerli sürüm: 14 gece (24 Aralık, akşam).** Aşağıdaki "On dört gece" bölümü, eski 5 duraklık tasarımla çeliştiği yerde geçerlidir.
 

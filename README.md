@@ -1,8 +1,8 @@
-# Son Dolmuş
+# 17 Numara
 
 **Oyna: https://son-dolmus.web.app** · tarayıcıda açılır, indirme ve üyelik yok
 
-[![Son Dolmuş](public/art/kapak.webp)](https://son-dolmus.web.app)
+[![17 Numara](public/art/kapak.webp)](https://son-dolmus.web.app)
 
 Gece son seferin şoförüsün. İnsanları al, insan olmayanı alma. Aldıysan dikiz aynasından bul ve indir.
 
