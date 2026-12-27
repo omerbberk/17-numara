@@ -63,6 +63,17 @@ Eski adı Son Dolmuş (27 Aralık 2026’ya kadar). Adres, depo ve kayıt anahta
 
 Tarayıcıda, telefonda ve bilgisayarda oynanan yaklaşık 2 dakikalık korku oyunu. Gece son seferi yapan dolmuşun şoförüsün. İnsanları al, insan olmayanı alma. Aldıysan aynadan bul ve indir.
 
+## Zemheri seferi
+
+25 Aralık ile 6 Ocak arasında günün seferi Zemheri seferine döner. Yola kar yağar ve Karakoncolos farların önünde yolu keser.
+
+- Soru sorar: nereden geliyorsun, nereye gidiyorsun, ne taşıyorsun, kimsin sen.
+- Üç cevaptan yalnız birinin içinde “kara” geçer. Karpuz, Sakarya ve makarna tuzaktır; Ankara, fukara ve makara değildir. İngilizcede kelime “black”.
+- Yanlış cevap ya da susmak seferi bitirir. İlk seferde iki soru, sonrakilerde bir soru gelir; süre 7 saniyeden 3,6 saniyeye iner.
+- 31 Aralık’ta adı “Yılın son seferi” olur. On dört gece ve sonsuz gece bundan etkilenmez.
+
+Kural uydurma değil: Pertev Naili Boratav, *100 Soruda Türk Folkloru*, s. 90-91.
+
 ## Oyuncunun iki hareketi
 1. **KAPI**: kapıyı kapatır ve dolmuşu yürütür (düğme veya Boşluk tuşu). Yalnız kapı tam açıkken çalışır.
 2. **Aynadaki yolcuya dokunmak**: o koltuktakini indirir (fare veya parmak).

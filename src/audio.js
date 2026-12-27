@@ -395,6 +395,19 @@ export function createAudio(muted) {
             if (event.lie) air(1.4, 0.06, 380, 'bandpass', 0.2);
           });
           break;
+        case 'ask':
+          // A voice far too low for its size.
+          onRoad(() => {
+            air(0.6, 0.10, 520, 'bandpass');
+            murmur(71, 13 + event.question * 6, 7, 0.36, 0.28, false, 1.5);
+          });
+          break;
+        case 'answer':
+          if (event.right) onRoad(() => {
+            air(1.1, 0.16, 640, 'bandpass', 0.05);
+            tone(98, 61, 0.7, 0.12, 'triangle');
+          });
+          break;
         case 'fork':
           for (let index = 0; index < 6; index++) tone(index % 2 ? 940 : 1180, 900, 0.03, 0.07, 'square', index * 0.36);
           break;

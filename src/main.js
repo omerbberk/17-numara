@@ -1,5 +1,5 @@
 import { createGame, ITEMS } from './sim.js';
-import { clampNight, DAILY, dailySeed, dayNumber, ENDLESS, isEndless, NIGHTS } from './nights.js';
+import { clampNight, DAILY, dailySeed, dayNumber, ENDLESS, isEndless, isWinter, NIGHTS } from './nights.js';
 import { createArt } from './actors.js';
 import { createScene } from './scene.js';
 import { createAudio } from './audio.js';
@@ -68,7 +68,7 @@ function buildRound() {
   warmedStops.clear();
   warmedFor = '';
   game = createGame({
-    seed, startStop: isEndless(night) ? 1 : startStop, night, round, spent, before: survived, silent: silent && night !== DAILY,
+    seed, startStop: isEndless(night) ? 1 : startStop, night, round, spent, before: survived, silent: silent && night !== DAILY, winter: night === DAILY && isWinter(day),
     item: night === DAILY ? null : item, reunion: night === NIGHTS.length && startStop === 1 && spotless()
   });
   // The game adds a stop to its own route whenever the long way is taken.
@@ -86,7 +86,7 @@ function newRound() {
 
 // Remembers who was met; the notebook and first-time hints read from here.
 function discover(event) {
-  const name = event.type === 'meet' || event.type === 'pry' ? event.art : event.type === 'tail' ? '17' :
+  const name = ['meet', 'pry', 'ask'].includes(event.type) ? event.art : event.type === 'tail' ? '17' :
     event.type === 'caught' ? event.culprit : event.type === 'eject' && event.kind !== 'human' ? event.kind : null;
   if (!name || seen.has(name)) return false;
   seen.add(name);
@@ -151,7 +151,7 @@ function light() {
 const ui = createUI(art, signal, {
   start, door, light, pay,
   progress: () => ({
-    night, unlocked, seen, found, record, fresh, clean, quiet, silent, trips, item, total: survived, today: today(), secret: readPreference('secret') === 'true'
+    night, unlocked, seen, found, record, fresh, clean, quiet, silent, trips, item, total: survived, today: today(), day, winter: isWinter(day), secret: readPreference('secret') === 'true'
   }),
   storyNext() {
     if (playing) return;
@@ -193,7 +193,7 @@ const ui = createUI(art, signal, {
       const date = new Date(Math.floor(day / 10000), Math.floor(day / 100) % 100 - 1, day % 100).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
       const { tries } = today();
       const blob = await drawCard({
-        cover: art.imageSource('kapak'), game: copy.game, mode: daily ? copy.daily + ' · ' + date : copy.endless,
+        cover: art.imageSource('kapak'), game: copy.game, mode: daily ? copy.dailyName(day, isWinter(day)) + ' · ' + date : copy.endless,
         score: copy.cardStops(survived), note: daily ? copy.cardTry(tries) : copy.record(record), stops: survived
       }).catch(() => null);
       const text = daily ? copy.dailyShare(date, survived, tries) : copy.endlessShare(survived);
@@ -235,6 +235,7 @@ function frame(now) {
   }
   const leg = view.phase === 'road' && view.leaving ? legs[view.stopIndex + 1] : null;
   if (leg?.kind === 'pry' || leg?.kind === 'stall') art.preload('cam-' + leg.art);
+  if (leg?.kind === 'ask') art.preload(leg.art);
   if (leg?.kind === 'fork') art.preload('levha-yol');
   if (leg?.kind === 'tail') art.preload('on-17');
   if (leg?.kind === 'ahead') art.preload((leg.who === 'reversed' ? 'arka-' : '') + leg.art);

@@ -16,6 +16,10 @@ export function safeDoor(game, state) {
     else game.pressDoor();
     return;
   }
+  if (state.ask) {
+    game.pay(state.ask.right);
+    return;
+  }
   if (state.fare && !state.fare.old) game.pay(state.fare.options.indexOf(state.fare.change));
   const waiting = state.alighting || state.outside.some(actor => actor.kind !== 'hunter');
   if (state.canLight && (state.lampOut || waiting && state.outside.some(actor =>

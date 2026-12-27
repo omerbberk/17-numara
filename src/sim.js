@@ -19,6 +19,7 @@ export const TUNING = Object.freeze({
   wardLength: 1.1, torchFlashes: 2,
   fareStart: 1.1, fareGuard: 0.35, noteStart: 0.9,
   forkStart: 2.1, forkGuard: 0.4, forkAfter: 1.35, forkFall: 1.7,
+  askStart: 2.1, askGuard: 0.5, askLunge: 0.42,
   tailStart: 0.3, tailRise: 1.2, tailFall: 0.9, tailFar: 0.7,
   footstepEvery: 0.46, windowHit: 0.35, windowRelease: 2.1, ejectionVisible: 2, cameraShake: 0.28
 });
@@ -40,8 +41,8 @@ function along(path, time) {
 
 export const ITEMS = Object.freeze(['fener', 'kaset', 'nazar']);
 
-export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item = null, spent = false, before = 0, reunion = false, silent = false } = {}) {
-  const { rules, legs, calls, stops: route } = createRoute(seed, night, TUNING, round, silent);
+export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item = null, spent = false, before = 0, reunion = false, silent = false, winter = false } = {}) {
+  const { rules, legs, calls, stops: route } = createRoute(seed, night, TUNING, round, silent, winter);
   const first = Math.max(0, Math.min(route.length - 1, Math.trunc(startStop) - 1 || 0));
   const board = Array(9).fill(null);
   const events = [];
@@ -89,6 +90,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
   let ahead = null;
   let stall = null;
   let fork = null;
+  let ask = null;
   // Money, writing and headlights in the mirror share the clock of the road, and so do the seats.
   let fare = null;
   let note = null;
@@ -138,7 +140,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
   function fail(kind, art, culprit) {
     ending = kind;
     face = art;
-    ahead = stall = fork = fare = note = null;
+    ahead = stall = fork = ask = fare = note = null;
     switchTo('strike');
     emit('caught', { kind, culprit });
   }
@@ -367,6 +369,37 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
     roadDuration = TUNING.roadFull;
   }
 
+  const askOpen = () => Boolean(ask && !ask.outcome && ask.time >= roundTick(TUNING.askGuard));
+
+  function answer(index) {
+    if (!askOpen() || !(index in ask.options)) return false;
+    const { right } = ask.options[index];
+    ask.outcome = right ? 'right' : 'wrong';
+    ask.settled = ask.time;
+    emit('answer', { right });
+    return true;
+  }
+
+  // It blocks the road until it hears the word, and comes a little closer all the while.
+  function askTick() {
+    ask.time++;
+    if (!ask.outcome) {
+      if (ask.time < roundTick(rules.askLength)) return;
+      ask.outcome = 'late';
+      ask.settled = ask.time;
+      return;
+    }
+    const after = ask.time - ask.settled;
+    if (ask.outcome !== 'right') {
+      if (after < roundTick(TUNING.askLunge)) return;
+      if (!guarded()) return fail(ask.outcome === 'late' ? 'askLate' : 'ask', 'yuz-' + ask.art, ask.art);
+      ask.outcome = 'right';
+      ask.settled = ask.time;
+      return;
+    }
+    if (after >= roundTick(TUNING.aheadAfter)) ask = null;
+  }
+
   const strangers = () => board.filter(rider => rider && rider.kind !== 'human');
   const people = () => board.filter(rider => rider?.kind === 'human');
   const oneOf = items => items[Math.floor(purse() * items.length)];
@@ -396,6 +429,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
   }
 
   function pay(index) {
+    if (ask) return answer(index);
     if (!fare || tick < holdUntil || elapsed - fare.from < roundTick(TUNING.fareGuard) || !(index in fare.options)) return false;
     if (fare.old) {
       // Taking it lets them all come closer.
@@ -452,7 +486,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
   function canLight() {
     if (ahead) return aheadOpen();
     if (fork) return forkOpen();
-    if (stall) return false;
+    if (stall || ask) return false;
     if (phase === 'road') return Boolean(lampOut);
     const hunter = lurking();
     return Boolean(hunter && !fearless(hunter) && flashes > 0 && !lit());
@@ -474,7 +508,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
   }
 
   function tapSeat(index) {
-    if (!['road', 'approach', 'opening', 'open', 'closing'].includes(phase) || tick < holdUntil || ahead || fork) return false;
+    if (!['road', 'approach', 'opening', 'open', 'closing'].includes(phase) || tick < holdUntil || ahead || fork || ask) return false;
     const recent = movedFrom[index];
     const movedSeat = recent && tick - recent.tick <= roundTick(TUNING.mirrorGrace)
       ? board.indexOf(recent.rider) : -1;
@@ -642,6 +676,11 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
       fork = { left, closed, extra, time: 0, choice: null, settled: 0 };
       emit('fork');
     }
+    if (event?.kind === 'ask' && elapsed === roundTick(TUNING.askStart)) {
+      const { art, question, options } = event;
+      ask = { art, question, options, time: 0, outcome: null, settled: 0 };
+      emit('ask', { art, question });
+    }
     if (event?.kind === 'fare' && elapsed === roundTick(TUNING.fareStart)) openFare();
     if (event?.kind === 'note' && elapsed === roundTick(TUNING.noteStart) && count) writeNote();
     if (event?.kind === 'tail') {
@@ -682,8 +721,9 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
     if (tick === handAt && phase === 'road' && board.some(rider => rider?.kind === 'absent')) emit('hand');
     if (tick < holdUntil) return;
     if (doorQueued) pressDoor();
-    if (ahead || stall || fork) {
+    if (ahead || stall || fork || ask) {
       if (ahead) aheadTick();
+      else if (ask) askTick();
       else if (stall) stallTick();
       else forkTick();
       return;
@@ -694,7 +734,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
         if (elapsed === roundTick(TUNING.omenStart) && omens[roadLeg()] === 'breath') emit('breath');
         if (elapsed === roundTick(TUNING.radioStart) && calls[roadLeg()]) emit('radio', calls[roadLeg()]);
         roadEvent();
-        if (ahead || stall || fork || tick < holdUntil) break;
+        if (ahead || stall || fork || ask || tick < holdUntil) break;
         if (phase === 'road' && elapsed % roundTick(rules.blinkEvery) === 0 &&
           board.some(rider => rider && rider.kind !== 'human')) blink();
         if (phase !== 'road' || elapsed < roundTick(roadDuration)) break;
@@ -785,6 +825,7 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
       night, round, cleared, stops: route.length, passed: passed(), complete: complete(), flashes, canLight: canLight(), lampOut: Boolean(lampOut), prying: Boolean(prying),
       alighting: alighting(), bell: bell ? { real: bell.real } : null, ahead: aheadOpen() ? { who: ahead.who } : null, stall: stallView(), ward,
       fork: forkOpen() ? { left: fork.left, closed: fork.closed } : null, tail: Boolean(tailView()?.near), crossed,
+      ask: askOpen() ? { question: ask.question, right: ask.options.findIndex(option => option.right) } : null,
       fare: fare ? { old: fare.old, options: [...fare.options], change: fare.change, seat: board.indexOf(fare.giver) } : null,
       note: note ? { key: note.key, who: note.who, lie: note.lie } : null, delivered: [...delivered],
       phase, stopIndex, stopKind: route[stopIndex]?.kind ?? 'son', count,
@@ -818,6 +859,23 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
     };
   }
 
+  function askView() {
+    if (!ask) return null;
+    const { art, question, options, outcome, settled, time } = ask;
+    const gap = clamp(time / roundTick(rules.askLength));
+    const after = outcome ? (time - settled) / roundTick(outcome === 'right' ? TUNING.aheadAfter : TUNING.askLunge) : 0;
+    const near = 9.5 - 5 * clamp((outcome ? settled : time) / roundTick(rules.askLength));
+    const turn = roundTick(TUNING.aheadTurn);
+    return {
+      question, options, outcome, left: 1 - gap, ready: askOpen(),
+      figure: {
+        who: 'hunter', art, outcome, distance: outcome && outcome !== 'right' ? near - (near - 1.5) * clamp(after) ** 2 : near,
+        aside: outcome === 'right' ? clamp(after) : 0,
+        turn: Math.min(1, time / turn, outcome === 'right' ? (settled + roundTick(TUNING.aheadAfter) - time) / turn : 1)
+      }
+    };
+  }
+
   function forkView() {
     if (!fork) return null;
     const { left, closed, choice, settled, time } = fork;
@@ -848,7 +906,8 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
   function view() {
     const seconds = elapsed * TUNING.fixedStep;
     const tail = tailView();
-    const [met, split] = [aheadView(), forkView()];
+    const asked = askView();
+    const [met, split] = [aheadView() ?? asked?.figure, forkView()];
     const hunter = platform.find(actor => actor.kind === 'hunter' && actor.status === 'waiting');
     const hunterEta = hunter && phase === 'open' ? (hunter.arrivalTick - clock(hunter)) * TUNING.fixedStep : Infinity;
     const nextBlink = rules.blinkEvery - seconds % rules.blinkEvery;
@@ -866,9 +925,9 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
       humansPossible, humansHome, ending, face, calm, seconds, omen, omenTime,
       night, round, cleared: cleared + crossed, stopCount: route.length, stopNumber: before + stopIndex + 1 + (isEndless(night) ? crossed : 0), silent, delivered, passed: passed(), complete: complete(), flashes, maxFlashes,
       snow: rules.snow, item, ward, warded: clamp(1 - (tick - wardAt) * TUNING.fixedStep / TUNING.wardLength), tape: tapeWarp(),
-      moving: phase === 'road' && tick >= holdUntil && !stall && ahead?.outcome !== 'stop',
+      moving: phase === 'road' && tick >= holdUntil && !stall && ahead?.outcome !== 'stop' && (!ask || ask.outcome === 'right'),
       alighting: alighting(), standing: bell?.rider ? board.indexOf(bell.rider) : -1, stopLamp: Boolean(bell) && phase !== 'closing',
-      ahead: met, stall: stallView(), fork: split, front: Math.max(met?.turn ?? 0, split?.turn ?? 0), tail, onBridge: onBridge && phase === 'road',
+      ahead: met ?? null, ask: asked, winter, stall: stallView(), fork: split, front: Math.max(met?.turn ?? 0, split?.turn ?? 0), tail, onBridge: onBridge && phase === 'road',
       fare: fareView(), note: note && phase === 'road' ? { key: note.key, who: note.who, lie: note.lie, time: (elapsed - note.from) * TUNING.fixedStep, left: (roundTick(roadDuration) - elapsed) * TUNING.fixedStep } : null,
       canLight: canLight(), fearless: Boolean(lurking() && fearless(lurking())), lampOut: Boolean(lampOut),
       pry: phase === 'road' && prying ? pryGap() : -1, slam,
@@ -877,9 +936,9 @@ export function createGame({ seed = 1, startStop = 1, night = 1, round = 0, item
       flash: lit() ? clamp(flashTime / 0.05) * clamp((TUNING.flashLength - flashTime) / 0.35) : 0,
       leaving: phase === 'road' && !initialRoad,
       coming: phase === 'open' && waiting.some(actor => elapsed >= actor.delayTick),
-      hush: roadDanger || Boolean(stall) || hunterEta <= TUNING.quietLead || phase === 'strike' ||
+      hush: roadDanger || Boolean(stall || ask && ask.outcome !== 'right') || hunterEta <= TUNING.quietLead || phase === 'strike' ||
         phase === 'closing' && platform.some(actor => actor.near),
-      danger: Math.max(1 - Math.min(1, hunterEta / 3.5), phase === 'road' ? pryGap() : 0, stallView()?.gap ?? 0, ahead && ahead.who !== 'human' ? 0.6 : 0, tail ? tail.gap * 0.5 : 0, split?.falling ? 1 : 0),
+      danger: Math.max(1 - Math.min(1, hunterEta / 3.5), phase === 'road' ? pryGap() : 0, stallView()?.gap ?? 0, ahead && ahead.who !== 'human' ? 0.6 : 0, tail ? tail.gap * 0.5 : 0, ask && ask.outcome !== 'right' ? 0.35 + 0.65 * (1 - asked.left) : 0, split?.falling ? 1 : 0),
       heartbeat: board.slice(3, 6).some(rider => rider && rider.kind !== 'human'),
       glassHit: platform.some(actor => actor.near) ?
         phase === 'closing' ? seconds - TUNING.windowHit :
